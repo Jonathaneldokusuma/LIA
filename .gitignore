@@ -35,3 +35,5 @@ public/vendor/
 
 *.out
 voice/last-success.json
+
+*.rbxlx.lock
