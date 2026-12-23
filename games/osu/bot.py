@@ -107,6 +107,7 @@ class Player:
         self.running = False
         self.rng = random.Random()
         self.style_seed = self.rng.uniform(0, 2 * math.pi)   # each run swings a little differently
+        self.handedness = self.rng.choice((-1, 1))            # which way her arcs usually bend
 
     def plan(self):
         """Decide per-object offsets once, so the cursor path is smooth and consistent."""
@@ -134,8 +135,34 @@ class Player:
             error = max(-window50 * 0.6, min(window50 * 0.6, self.rng.gauss(0, sigma)))
             press = obj.time + error
             plan.append({'obj': obj, 'dx': math.cos(angle) * spread, 'dy': math.sin(angle) * spread,
-                         'press': press, 'miss': miss})
+                         'press': press, 'miss': miss,
+                         # A wrist moves in arcs, not rulers: bend each move a little, mostly the same
+                         # way (habit), and overshoot big jumps slightly before settling.
+                         'curve': self.rng.gauss(0.09 * self.handedness, 0.06),
+                         'overshoot': self.rng.uniform(0.02, 0.08)})
         return plan
+
+    def hand_path(self, start, end, k, curve, overshoot):
+        """Point along a human-like move from start to end; k goes 0 -> 1 over the move time."""
+        k = max(0.0, min(1.0, k))
+        s = k * k * k * (10 - 15 * k + 6 * k * k)            # minimum-jerk: soft start, fast middle, soft stop
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        dist = math.hypot(dx, dy)
+        if dist < 1:
+            return end
+        nx, ny = -dy / dist, dx / dist                       # sideways direction
+        bend = curve * dist * math.sin(math.pi * s)          # arc that vanishes at both ends
+        big = min(1.0, max(0.0, (dist - 90) / 160))          # only long jumps overshoot
+        late = max(0.0, (s - 0.55) / 0.45)
+        over = overshoot * big * dist * math.sin(math.pi * late)   # pass the target a bit, come back
+        return (start[0] + dx * s + nx * bend + dx / dist * over,
+                start[1] + dy * s + ny * bend + dy / dist * over)
+
+    def tremor(self, now):
+        """A resting hand is never perfectly still: ~1 osu!px of slow wobble."""
+        t = now / 1000 + self.style_seed
+        return (0.9 * math.sin(t * 7.1) + 0.5 * math.sin(t * 13.7 + 1.3),
+                0.9 * math.sin(t * 5.3 + 2.1) + 0.5 * math.sin(t * 11.9))
 
     def freestyle(self, anchor, now, break_start, break_end):
         """Lazy loops and swings during a break; fades in after the last note and out before the next."""
@@ -198,10 +225,14 @@ class Player:
                 continue
             # --- aim ---
             if obj.kind == 'spinner' and now >= obj.time:
-                angle = (now - obj.time) / 1000 * 2 * math.pi * 5.5       # ~330 rpm, plausibly human
-                target = (256 + 60 * math.cos(angle), 192 + 60 * math.sin(angle))
+                spun = (now - obj.time) / 1000
+                angle = spun * 2 * math.pi * 5.5                          # ~330 rpm, plausibly human
+                ramp = min(1.0, spun / 0.35)                              # spiral out, not snap to a circle
+                wobble = 60 + 12 * math.sin(spun * 3.1 + self.style_seed)  # hands don't draw perfect circles
+                target = (256 + ramp * wobble * math.cos(angle), 192 + ramp * wobble * 0.92 * math.sin(angle))
             elif obj.kind == 'slider' and now >= obj.time:
-                ox, oy = obj.position(now)
+                # Follow the ball a few ms behind (eyes lead, hand follows), loosely, never exactly on it.
+                ox, oy = obj.position(max(obj.time, now - 12))
                 target = (ox + step['dx'] * 0.5, oy + step['dy'] * 0.5)
             else:
                 # Glide from the previous object toward this one, easing in like a hand would.
@@ -212,15 +243,15 @@ class Player:
                 arrive = min(obj.time, step['press']) - 6
                 begin = start + min(self.lag, max(0.0, arrive - start) * 0.2)
                 k = 1.0 if now >= arrive else max(0.0, min(1.0, (now - begin) / max(1.0, arrive - begin)))
-                k = k * k * (3 - 2 * k)
                 tx, ty = obj.x + step['dx'], obj.y + step['dy']
-                target = (last_pos[0] + (tx - last_pos[0]) * k, last_pos[1] + (ty - last_pos[1]) * k)
+                target = self.hand_path(last_pos, (tx, ty), k, step['curve'], step['overshoot'])
                 # Music break: swing the cursor around freely like a player relaxing, then settle
                 # back to where she stopped just before the next note starts approaching.
                 previous_end = plan[index - 1]['obj'].end_time if index else None
                 if previous_end is not None and obj.time - previous_end > 2000 and now < begin:
                     target = self.freestyle(last_pos, now, previous_end, begin)
-            move(*self.field.screen(*target))
+            shake = self.tremor(now)
+            move(*self.field.screen(target[0] + shake[0], target[1] + shake[1]))
             # --- keys ---
             # Release on schedule, or early when the next note arrives (alternating like a real player).
             if held and (now >= release_at or (held_done and now >= step['press'])):
