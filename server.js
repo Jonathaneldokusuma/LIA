@@ -20,7 +20,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, 'public');
 const port = Number(process.env.LIA_PORT || 4173);
 const modelConfig = JSON.parse(await readFile(path.join(root, 'data', 'model-config.json'), 'utf8').catch(() => '{}'));
-const model = process.env.LIA_MODEL || modelConfig.preferred || 'llama3.2:3b';
+let model = process.env.LIA_MODEL || modelConfig.preferred || 'llama3.2:3b';
 const dataDir = process.env.LIA_DATA_DIR || path.join(root, 'data');
 const logFile = path.join(dataDir, 'chatlog.json');
 const memory = new Memory(dataDir);
@@ -186,6 +186,10 @@ const server = http.createServer(async (req, res) => {
       const lastUser = [...messages].reverse().find((message) => message.role === 'user');
       await updateLog(log => [...log, ...(lastUser ? [{role:'user', content:lastUser.content.slice(0, 12000), date:new Date().toISOString()}] : []), {role:'assistant', content:answer, date:new Date().toISOString()}]);
       res.off('close', disconnected);
+      if (selectedModel && selectedModel !== model && !process.env.LIA_MODEL) {
+        model = selectedModel;   // the user's pick becomes the default for osu! comments and background work
+        writeFile(path.join(root, 'data', 'model-config.json'), JSON.stringify({preferred:model})).catch(() => {});
+      }
       const result = { ...delivery, recalled:recalled.recalled, local:true, model:selectedModel || model, events:pendingEvents };
       readLog().then(log => memory.summarize(log, selectedModel || model)).catch(() => {});
       self.reflect(selectedModel || model, latestUser, answer).catch(() => {});
@@ -286,7 +290,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/models') {
       const response = await fetch('http://127.0.0.1:11434/api/tags');
       const data = await response.json();
-      return send(res, response.status, JSON.stringify({...data, preferred:model}));
+      // Any installed chat model works; hide embedding-only models (they can't talk).
+      const models = (data.models || []).filter(m => !/embed|bge|minilm|e5-/i.test(m.name) && !(m.details?.family || '').match(/bert/i));
+      const names = models.map(m => m.name);
+      if (names.length && !names.some(n => n === model || n === model + ':latest')) model = names[0];
+      return send(res, response.status, JSON.stringify({...data, models, preferred:model}));
     }
     if (req.method === 'GET' && req.url === '/api/history') return send(res, 200, JSON.stringify(await readLog()));
     if (req.method === 'DELETE' && req.url === '/api/history') { await writeLog([]); await memory.resetSummary().catch(() => {}); return send(res, 200, JSON.stringify({ ok: true })); }

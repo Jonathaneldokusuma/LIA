@@ -1,5 +1,6 @@
-// Lia on your desktop: a transparent, always-on-top window showing only Lia.
-// Empty space is click-through; drag Lia to move her; tray icon for options.
+// Lia as a desktop app: a normal app window with the full Lia UI (no browser needed),
+// plus an optional transparent always-on-top overlay that shows only Lia on your desktop.
+// Start with --overlay to open straight into the overlay.
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, session, globalShortcut } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -7,20 +8,27 @@ const fs = require('node:fs');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.LIA_PORT || 4173);
-const URL = `http://127.0.0.1:${PORT}/?overlay=1`;
+const BASE = `http://127.0.0.1:${PORT}`;
+const OVERLAY_URL = `${BASE}/?overlay=1`;
 const STATE = path.join(app.getPath('userData'), 'overlay.json');
-let win, tray, server;
+const ICON = path.join(ROOT, 'assets', 'avatar', 'TUBASA_014', 'icon.jpg');
+let appWin, win, tray, server, quitting = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => showApp());   // opening Lia.exe again brings the window back
 // Survive graphics-driver hiccups (sleep/wake, low memory): don't quit after repeated GPU crashes.
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 app.on('child-process-gone', (_, details) => console.error('Lia desktop:', details.type, details.reason));
 
 function load() { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return {}; } }
 function save(patch) { fs.mkdirSync(path.dirname(STATE), {recursive:true}); fs.writeFileSync(STATE, JSON.stringify({...load(), ...patch})); }
+function icon(size) {
+  const image = fs.existsSync(ICON) ? nativeImage.createFromPath(ICON) : nativeImage.createEmpty();
+  return size && !image.isEmpty() ? image.resize({width:size, height:size}) : image;
+}
 
 async function serverUp() {
-  try { return (await fetch(`http://127.0.0.1:${PORT}/api/voice/languages`, {signal:AbortSignal.timeout(1000)})).ok; } catch { return false; }
+  try { return (await fetch(`${BASE}/api/voice/languages`, {signal:AbortSignal.timeout(1000)})).ok; } catch { return false; }
 }
 async function ensureServer() {
   if (await serverUp()) return;
@@ -28,9 +36,44 @@ async function ensureServer() {
   for (let i = 0; i < 60 && !(await serverUp()); i++) await new Promise(r => setTimeout(r, 500));
 }
 
+function keepAlive(target, url) {
+  // If the page crashes or hangs, reload it instead of leaving an empty window.
+  target.webContents.on('render-process-gone', () => setTimeout(() => !target.isDestroyed() && target.loadURL(url), 1500));
+  target.on('unresponsive', () => target.webContents.reload());
+  target.webContents.on('did-fail-load', () => setTimeout(() => !target.isDestroyed() && target.loadURL(url), 3000));
+  // Links to other sites open in the real browser, never inside Lia.
+  target.webContents.setWindowOpenHandler(({url: link}) => { if (/^https?:/.test(link)) shell.openExternal(link); return {action:'deny'}; });
+}
+
+// ---------- the app window ----------
+function createApp() {
+  const state = load();
+  appWin = new BrowserWindow({
+    width:state.appW || 1280, height:state.appH || 800, minWidth:760, minHeight:520,
+    title:'Lia', icon:icon(), backgroundColor:'#0f1117', autoHideMenuBar:true, show:false,
+    webPreferences:{preload:path.join(__dirname, 'preload.cjs')}
+  });
+  if (state.appMax) appWin.maximize();
+  appWin.once('ready-to-show', () => appWin.show());
+  appWin.loadURL(BASE + '/');
+  keepAlive(appWin, BASE + '/');
+  appWin.on('resize', () => { if (!appWin.isMaximized()) { const [appW, appH] = appWin.getSize(); save({appW, appH}); } });
+  appWin.on('maximize', () => save({appMax:true}));
+  appWin.on('unmaximize', () => save({appMax:false}));
+  // With Lia on the desktop, closing the app window just hides it; otherwise closing quits.
+  appWin.on('close', event => { if (!quitting && win && win.isVisible()) { event.preventDefault(); appWin.hide(); } });
+  appWin.on('closed', () => { appWin = null; });
+}
+function showApp() {
+  if (!appWin) createApp();
+  if (appWin.isMinimized()) appWin.restore();
+  appWin.show(); appWin.focus();
+}
+
+// ---------- the desktop overlay ----------
 const SIZES = {small:[300, 440], medium:[380, 560], large:[480, 700]};
 
-function createWindow() {
+function createOverlay() {
   const state = load();
   const [width, height] = SIZES[state.size] || SIZES.medium;
   const area = screen.getPrimaryDisplay().workArea;
@@ -44,15 +87,20 @@ function createWindow() {
   win.setAlwaysOnTop(true, 'floating');
   win.setVisibleOnAllWorkspaces(true);
   win.setIgnoreMouseEvents(true, {forward:true});   // click-through until the cursor is over Lia
-  win.loadURL(URL);
-  // If the page crashes or hangs, reload it instead of leaving an empty window.
-  win.webContents.on('render-process-gone', () => setTimeout(() => win && !win.isDestroyed() && win.loadURL(URL), 1500));
-  win.on('unresponsive', () => win.webContents.reload());
-  win.webContents.on('did-fail-load', () => setTimeout(() => win && !win.isDestroyed() && win.loadURL(URL), 3000));
+  win.loadURL(OVERLAY_URL);
+  keepAlive(win, OVERLAY_URL);
   win.on('moved', () => { const [nx, ny] = win.getPosition(); save({x:nx, y:ny}); });
+  win.on('closed', () => { win = null; });
+}
+function setOverlay(on) {
+  save({overlay:on});
+  if (on) { if (!win) createOverlay(); else win.show(); }
+  else if (win) { win.close(); if (!appWin) showApp(); }
+  buildTray();
 }
 
 function setSize(size) {
+  if (!win) return;
   const [width, height] = SIZES[size];
   const [x, y] = win.getPosition(), [ow, oh] = win.getSize();
   win.setBounds({x:x + ow - width, y:y + oh - height, width, height});   // grow from the bottom-right corner
@@ -63,14 +111,14 @@ function setSize(size) {
 function buildTray() {
   const size = load().size || 'medium';
   const menu = Menu.buildFromTemplate([
-    {label:'Talk to Lia (Ctrl+Alt+L)', click:() => win.webContents.send('lia', 'chat')},
-    {label:'Open full Lia page', click:() => shell.openExternal(`http://127.0.0.1:${PORT}/`)},
+    {label:'Open Lia', click:showApp},
+    {label:'Lia on desktop', type:'checkbox', checked:!!win, click:item => setOverlay(item.checked)},
+    {label:'Talk to Lia (Ctrl+Alt+L)', enabled:!!win, click:() => win?.webContents.send('lia', 'chat')},
     {type:'separator'},
-    {label:'Size', submenu:Object.keys(SIZES).map(s => ({label:s[0].toUpperCase() + s.slice(1), type:'radio', checked:s === size, click:() => setSize(s)}))},
-    {label:'Hide Lia', type:'checkbox', checked:!win.isVisible(), click:item => item.checked ? win.hide() : win.show()},
-    {label:'Reset position', click:() => { save({x:undefined, y:undefined}); const area = screen.getPrimaryDisplay().workArea; const [w, h] = win.getSize(); win.setPosition(area.x + area.width - w - 16, area.y + area.height - h); }},
+    {label:'Desktop size', enabled:!!win, submenu:Object.keys(SIZES).map(s => ({label:s[0].toUpperCase() + s.slice(1), type:'radio', checked:s === size, click:() => setSize(s)}))},
+    {label:'Reset desktop position', enabled:!!win, click:() => { save({x:undefined, y:undefined}); const area = screen.getPrimaryDisplay().workArea; const [w, h] = win.getSize(); win.setPosition(area.x + area.width - w - 16, area.y + area.height - h); }},
     {type:'separator'},
-    {label:'Quit Lia desktop', click:() => app.quit()}
+    {label:'Quit Lia', click:() => { quitting = true; app.quit(); }}
   ]);
   tray.setContextMenu(menu);
 }
@@ -78,15 +126,18 @@ function buildTray() {
 app.whenReady().then(async () => {
   // Microphone for local Whisper speech input; only for Lia's own local page.
   session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) =>
-    done(permission === 'media' && (details.requestingUrl || '').startsWith(`http://127.0.0.1:${PORT}`)));
-  await ensureServer();
-  createWindow();
-  const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'avatar', 'TUBASA_014', 'icon.jpg')).resize({width:16, height:16});
-  tray = new Tray(icon);
+    done(['media', 'notifications'].includes(permission) && (details.requestingUrl || '').startsWith(BASE)));
+  tray = new Tray(icon(16));
   tray.setToolTip('Lia');
-  tray.on('click', () => { win.isVisible() ? win.focus() : win.show(); });
+  tray.on('click', showApp);
+  await ensureServer();
+  const overlayOnly = process.argv.includes('--overlay');
+  if (!overlayOnly) createApp();
+  if (overlayOnly || load().overlay) createOverlay();
   buildTray();
-  globalShortcut.register('Control+Alt+L', () => { win.show(); win.focus(); win.webContents.send('lia', 'chat'); });
+  globalShortcut.register('Control+Alt+L', () => {
+    if (win) { win.show(); win.focus(); win.webContents.send('lia', 'chat'); } else showApp();
+  });
 });
 
 ipcMain.on('lia:ignore-mouse', (_, ignore) => win?.setIgnoreMouseEvents(ignore, {forward:true}));
@@ -98,5 +149,6 @@ ipcMain.on('lia:move-by', (_, dx, dy) => {
 ipcMain.on('lia:focus', () => { win?.focus(); });
 ipcMain.on('lia:menu', () => tray && tray.popUpContextMenu());
 
+app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); server?.kill(); });
 app.on('window-all-closed', () => app.quit());

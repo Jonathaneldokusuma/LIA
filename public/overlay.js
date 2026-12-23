@@ -1,13 +1,17 @@
 // Desktop overlay behaviour: click-through outside Lia, drag to move, click to chat.
 (() => {
+  // In the Lia app (Electron) there is no browser speech service: the mic always uses local Whisper.
+  if (window.liaDesktop && window.liaSettings) {
+    const select = document.getElementById('sttSelect');
+    if (select) select.value = 'whisper';
+    Object.defineProperty(window.liaSettings, 'stt', {get: () => 'whisper', configurable: true});
+  }
   if (!new URLSearchParams(location.search).has('overlay')) return;
   const root = document.documentElement;
   root.classList.add('overlay');
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/overlay.css'; document.head.append(css);
   const desktop = window.liaDesktop;
   // Electron has no browser speech service: use local Whisper for the microphone.
-  if (desktop && window.liaSettings) { document.getElementById('sttSelect').value = 'whisper'; }
-  if (desktop) Object.defineProperty(window.liaSettings, 'stt', {get: () => 'whisper'});
 
   const form = document.getElementById('chatForm');
   const input = document.getElementById('prompt');

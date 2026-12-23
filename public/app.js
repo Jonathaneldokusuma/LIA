@@ -153,15 +153,23 @@ $(`#${button.dataset.view}View`).classList.add('active-view'); if (button.datase
 $('#customModel').value = localStorage.getItem('lia-custom-model') || '';
 $('#customModel').onchange = () => { localStorage.setItem('lia-custom-model', $('#customModel').value.trim()); updateThinkingCapability(); };
 $('#modelSelect').onchange = () => { localStorage.setItem('lia-model', $('#modelSelect').value); updateThinkingCapability(); };
-fetch('/api/models').then(r => r.json()).then(data => {
+// Every chat model installed in Ollama shows up; the list refreshes when you come back to Lia,
+// so a model you just pulled (`ollama pull gemma3`) appears without restarting.
+let modelNames = '';
+const loadModels = () => fetch('/api/models').then(r => r.json()).then(data => {
   if (!data.models?.length) return;
-  $('#modelSelect').replaceChildren(...data.models.map(m => new Option(m.name, m.name)));
+  const names = data.models.map(m => m.name).join('|');
+  if (names === modelNames) return;
+  modelNames = names;
+  $('#modelSelect').replaceChildren(...data.models.map(m => new Option(m.name + (m.details?.parameter_size ? ` (${m.details.parameter_size})` : ''), m.name)));
   const saved = localStorage.getItem('lia-model');
   const preferred = data.models.some(m => m.name === saved) ? saved : data.preferred;
   if (data.models.some(m => m.name === preferred)) $('#modelSelect').value = preferred;
   $('#modelBadge').textContent = $('#customModel').value.trim() || $('#modelSelect').value;
   updateThinkingCapability();
 }).catch(() => {});
+loadModels();
+window.addEventListener('focus', loadModels);
 
 let capabilityRequest = 0;
 async function updateThinkingCapability() {

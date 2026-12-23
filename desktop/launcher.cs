@@ -1,4 +1,5 @@
-// Lia.exe: starts Ollama and tosu if present, then the desktop overlay, with no console window.
+// Lia.exe: starts Ollama and tosu if present, then the Lia app window, with no console window.
+// Build: csc /target:winexe /win32icon:desktop\lia.ico /out:Lia.exe /r:System.Windows.Forms.dll desktop\launcher.cs
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -17,7 +18,9 @@ class LiaLauncher {
         string root = Path.GetDirectoryName(Application.ExecutablePath);
         try {
             if (!Running("ollama")) {
-                var env = new ProcessStartInfo("ollama", "serve") { UseShellExecute = false, CreateNoWindow = true };
+                string ollama = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ollama", "ollama.exe");
+                if (!File.Exists(ollama)) ollama = "ollama";
+                var env = new ProcessStartInfo(ollama, "serve") { UseShellExecute = false, CreateNoWindow = true };
                 env.EnvironmentVariables["OLLAMA_MODELS"] = Path.Combine(root, "models");
                 try { Process.Start(env); } catch { }
             }

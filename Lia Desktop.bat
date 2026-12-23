@@ -9,4 +9,4 @@ if exist "tools\tosu\tosu.exe" (
   tasklist /FI "IMAGENAME eq tosu.exe" | find /I "tosu.exe" >nul || start "" /min /D "tools\tosu" "tools\tosu\tosu.exe"
 )
 rem Relaunch after a crash (up to 5 times); a normal Quit (exit code 0) stops the loop.
-start "" /min cmd /c "for /l %%i in (1,1,5) do (npx electron desktop\main.cjs && exit)"
+start "" /min cmd /c "for /l %%i in (1,1,5) do (npx electron desktop\main.cjs --overlay && exit)"
