@@ -106,6 +106,7 @@ class Player:
         self.on_event = on_event or (lambda *_: None)
         self.running = False
         self.rng = random.Random()
+        self.style_seed = self.rng.uniform(0, 2 * math.pi)   # each run swings a little differently
 
     def plan(self):
         """Decide per-object offsets once, so the cursor path is smooth and consistent."""
@@ -115,8 +116,17 @@ class Player:
         window50 = 200 - 10 * getattr(self.map, 'od', 5)
         sigma = min(self.timing, window50 * 0.22)
         plan = []
+        previous = None
         for obj in self.map.objects:
-            miss = self.rng.random() < self.whiff
+            # People slip on hard moves (big, fast jumps), almost never on easy ones. Scale the
+            # whiff chance by how fast the cursor has to travel to reach this note.
+            if previous is None or obj.kind == 'spinner':
+                hardness = 0.2
+            else:
+                px, py = previous.end_position() if previous.kind == 'slider' else (previous.x, previous.y)
+                hardness = math.hypot(obj.x - px, obj.y - py) / max(30.0, obj.time - previous.end_time)
+            previous = obj
+            miss = self.rng.random() < self.whiff * min(2.0, (hardness / 0.9) ** 2)
             angle = self.rng.uniform(0, 2 * math.pi)
             spread = min(abs(self.rng.gauss(0, self.aim)), 0.8) * radius
             if miss:
@@ -126,6 +136,20 @@ class Player:
             plan.append({'obj': obj, 'dx': math.cos(angle) * spread, 'dy': math.sin(angle) * spread,
                          'press': press, 'miss': miss})
         return plan
+
+    def freestyle(self, anchor, now, break_start, break_end):
+        """Lazy loops and swings during a break; fades in after the last note and out before the next."""
+        ease = max(0.0, min(1.0, (now - break_start - 250) / 500, (break_end - now - 150) / 600))
+        ease = ease * ease * (3 - 2 * ease)
+        t = now / 1000
+        seed = self.style_seed
+        dx = 150 * math.sin(t * 2 * math.pi * 0.55 + seed) + 40 * math.sin(t * 2 * math.pi * 1.7 + seed * 2)
+        dy = 95 * math.sin(t * 2 * math.pi * 0.9 + seed * 3) + 25 * math.cos(t * 2 * math.pi * 2.3 + seed)
+        cx = anchor[0] + (256 - anchor[0]) * 0.5 * ease        # drift toward the middle while playing around
+        cy = anchor[1] + (192 - anchor[1]) * 0.5 * ease
+        x = max(-40, min(552, cx + dx * ease))
+        y = max(-30, min(414, cy + dy * ease))
+        return x, y
 
     def run(self):
         self.running = True
@@ -191,6 +215,11 @@ class Player:
                 k = k * k * (3 - 2 * k)
                 tx, ty = obj.x + step['dx'], obj.y + step['dy']
                 target = (last_pos[0] + (tx - last_pos[0]) * k, last_pos[1] + (ty - last_pos[1]) * k)
+                # Music break: swing the cursor around freely like a player relaxing, then settle
+                # back to where she stopped just before the next note starts approaching.
+                previous_end = plan[index - 1]['obj'].end_time if index else None
+                if previous_end is not None and obj.time - previous_end > 2000 and now < begin:
+                    target = self.freestyle(last_pos, now, previous_end, begin)
             move(*self.field.screen(*target))
             # --- keys ---
             # Release on schedule, or early when the next note arrives (alternating like a real player).
