@@ -1,4 +1,4 @@
-// "Watch me play": Lia looks at screenshots of the game YOU are playing and reacts like a co-host.
+﻿// "Watch me play": Lia looks at screenshots of the game YOU are playing and reacts like a co-host.
 // Read-only: nothing here sends input to any game. Screenshots are never stored; only the last
 // short description is kept in memory so she can talk about the match in normal chat.
 import { describeImage, validateImage } from '../../vision.js';
@@ -52,7 +52,15 @@ export async function watchRoute(req, res, {model, persona}) {
     let languageName = 'the language the user usually speaks';
     try { if (code) languageName = new Intl.DisplayNames(['en'], {type:'language'}).of(code); } catch {}
 
-    const role = `${persona}
+    const ambient = input.ambient === true;
+    const role = ambient ? `${persona}
+
+You just glanced at the user's computer screen on your own (they did not ask). You do not control anything.
+Only speak if something is genuinely interesting, funny, or worth a friendly remark: a game, a video, music, art, code, a page they are reading.
+ONE short spoken sentence (max 16 words), in ${languageName}, natural and specific, like a friend looking over their shoulder.
+PRIVACY: never read out or mention passwords, codes, bank or payment details, private messages, emails, names of contacts, or anything that looks personal. If the screen shows any of that, reply exactly: SKIP
+Don't repeat or paraphrase your recent lines. Most of the time, reply exactly: SKIP
+No emojis, no stage directions, no quotation marks.` : `${persona}
 
 Right now the USER is playing ${game} and you, Lia, are watching their screen like a stream co-host sitting next to them. You do not control the game.
 React to what is happening in ONE short spoken sentence (max 16 words), in ${languageName}. Talk TO the user ("you", "nice shot", "watch left").
@@ -60,22 +68,22 @@ Be lively and specific: hype kills and round wins, tease deaths and misses kindl
 Don't repeat or paraphrase your recent lines. If nothing new or interesting is visible, reply with exactly: SKIP
 No emojis, no stage directions, no quotation marks.`;
     const eyes = await visionModel();
-    lighten(eyes || 'moondream:latest');
+    if (!ambient) lighten(eyes || 'moondream:latest');
     let line;
     if (eyes) {
       // One step: a real vision-language model looks and talks at once (faster, reads HUD text better).
       const answer = await ollamaChat(eyes, [
         {role:'system', content:role},
-        {role:'user', content:`This is their screen right now. First line: a short factual note of what you see (HUD, kill feed, round, money, enemies). Second line: your one sentence in ${languageName}, or SKIP.\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}`, images:[image]}
+        {role:'user', content:`This is their screen right now. First line (never include private details): a short factual note of what you see (HUD, kill feed, round, money, enemies). Second line: your one sentence in ${languageName}, or SKIP.\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}`, images:[image]}
       ], 180);   // first load of the model can take a while on a busy PC
       const [note, ...rest] = answer.split('\n').map(s => s.trim()).filter(Boolean);
-      latest = {text:note || answer, at:Date.now(), game};
+      latest = {text:note || answer, at:Date.now(), game, ambient};
       line = rest.join(' ') || note || '';
     } else {
       // Fallback: moondream describes, the chat model writes the line.
       const seen = await describeImage(image, LOOK, AbortSignal.timeout(90000), {maxWords:140, keepAlive:'30m'});
       const changed = seen !== latest.text;
-      latest = {text:seen, at:Date.now(), game};
+      latest = {text:seen, at:Date.now(), game, ambient};
       line = await complete(model, [
         {role:'system', content:role},
         {role:'user', content:`What you see on their screen now:\n${seen}\n\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}\n${changed ? '' : 'The screen looks the same as last time.\n'}Your one sentence in ${languageName}, or SKIP:`}
@@ -92,7 +100,7 @@ No emojis, no stage directions, no quotation marks.`;
 }
 
 // While she watches, Lia keeps ONE model in memory and stays out of the game's way.
-export function watchingNow() { return Date.now() - latest.at < 45000; }
+export function watchingNow() { return !latest.ambient && Date.now() - latest.at < 45000; }
 export async function watchChatModel() { return watchingNow() ? visionModel() : null; }
 
 let lightened = 0;
@@ -113,5 +121,5 @@ async function lighten(keep) {
 // Lets normal chat know what she last saw ("did you see that clutch?").
 export function watchContext() {
   if (!latest.text || Date.now() - latest.at > 120000) return '';
-  return `\nYou are watching the user play ${latest.game}. Last thing you saw on their screen: ${latest.text.slice(0, 600)}`;
+  return latest.ambient ? `\nYou glanced at the user's screen a moment ago: ${latest.text.slice(0, 400)}` : `\nYou are watching the user play ${latest.game}. Last thing you saw on their screen: ${latest.text.slice(0, 600)}`;
 }

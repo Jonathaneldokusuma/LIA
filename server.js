@@ -13,6 +13,7 @@ import { emotions, deliveryInstructions } from './delivery.js';
 import { gameRoute, operatorContext, arknightsContext } from './games/arknights/routes.js';
 import { Memory, suggestMemories } from './memory.js';
 import { Self } from './self.js';
+import { Thoughts } from './thoughts.js';
 import { osuRoute, osuContext } from './games/osu/routes.js';
 import { watchRoute, watchContext, watchChatModel } from './games/watch/routes.js';
 import { clockContext, wantsTools, runTools } from './tools.js';
@@ -26,6 +27,7 @@ const dataDir = process.env.LIA_DATA_DIR || path.join(root, 'data');
 const logFile = path.join(dataDir, 'chatlog.json');
 const memory = new Memory(dataDir);
 const self = new Self(dataDir);
+const thoughts = new Thoughts(dataDir, memory);
 const runFile = promisify(execFile);
 const voiceDir = path.join(root, 'voice');
 const rvcWorker = new VoiceWorker(path.join(voiceDir, 'venv', 'Scripts', 'python.exe'), ['-u', '-X', 'faulthandler', path.join(voiceDir, 'rvc_convert.py'), '--worker'], {cwd:root, env:{...process.env, OMP_NUM_THREADS:'2', MKL_NUM_THREADS:'2'}});
@@ -251,6 +253,20 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, JSON.stringify({facts}));
     }
     if (req.method === 'GET' && req.url === '/api/self') return send(res, 200, JSON.stringify(await self.load()));
+    if (req.method === 'GET' && req.url === '/api/thoughts') return send(res, 200, JSON.stringify((await thoughts.load()).slice(-50)));
+    if (req.method === 'POST' && req.url === '/api/thought') {
+      // A spontaneous thought for a quiet moment; never a repeat of an earlier one.
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 20000) return send(res, 413, '{"error":"Too large"}'); }
+      const input = JSON.parse(raw || '{}');
+      const code = typeof input.language === 'string' && /^[a-z]{2,3}/i.test(input.language) ? input.language.slice(0, 2).toLowerCase() : '';
+      let language = 'the language the user usually speaks';
+      try { if (code) language = new Intl.DisplayNames(['en'], {type:'language'}).of(code); } catch {}
+      const memories = Array.isArray(input.memories) ? input.memories.filter(m => typeof m === 'string').map(m => m.slice(0, 200)) : [];
+      const thought = await thoughts.next({model:(await watchChatModel()) || model, persona, selfNotes:await self.context().catch(() => ''),
+        screen:watchContext().replace(/^\s*You are watching[^:]*:\s*/, ''), language, memories});
+      return send(res, 200, JSON.stringify(thought || {text:''}));
+    }
     if (req.method === 'DELETE' && req.url.startsWith('/api/self?')) {
       const text = new URL(req.url, 'http://localhost').searchParams.get('text');
       const data = await self.load(); data.notes = data.notes.filter(n => n.text !== text); await self.save(data);
