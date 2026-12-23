@@ -42,7 +42,10 @@
       addMessage('lia', data.text);
       if (typeof voiceReplies !== 'undefined' && voiceReplies && typeof speakRvc === 'function') {
         if (typeof replyDelivery !== 'undefined') replyDelivery = {emotion:/nice|gg|clutch|ace|yes|wow|mantap|keren/i.test(data.text) ? 'happy' : 'curious', language};
-        await speakRvc(data.text).catch(() => {});
+        window.liaLive?.commentary(data.text);
+        try { await speakRvc(data.text, {waitForEnd:true}); }
+        catch (error) { console.error('Watch voice', error); }
+        finally { setTimeout(() => window.liaLive?.commentaryDone(data.text), 800); }   // room for the echo tail
       }
     } catch (error) {
       stop();

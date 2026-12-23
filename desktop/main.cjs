@@ -51,7 +51,8 @@ function createApp() {
   appWin = new BrowserWindow({
     width:state.appW || 1280, height:state.appH || 800, minWidth:760, minHeight:520,
     title:'Lia', icon:icon(), backgroundColor:'#0f1117', autoHideMenuBar:true, show:false,
-    webPreferences:{preload:path.join(__dirname, 'preload.cjs')}
+    // Keep timers, mic and voice at full speed when the game is in front (Watch me play).
+    webPreferences:{preload:path.join(__dirname, 'preload.cjs'), backgroundThrottling:false}
   });
   if (state.appMax) appWin.maximize();
   appWin.once('ready-to-show', () => appWin.show());

@@ -29,7 +29,8 @@
     status('Live conversation off');
   }
   function listenAgain() {
-    if (!active || paused || document.hidden || recognizer) return;
+    // While she's watching you play, Lia's window is behind the game: keep listening anyway.
+    if (!active || paused || (document.hidden && !window.liaWatch?.active) || recognizer) return;
     const Recognition = recognitionClass();
     const current = new Recognition(); recognizer = current;
     current.lang = languageOptions[replyLanguage]?.locale || navigator.language || 'en-US';
@@ -100,7 +101,7 @@
   el('voiceBtn').addEventListener('click', () => { if (active) stop(); }, true);
   el('speakToggle').addEventListener('change', () => { if (!el('speakToggle').checked && active) cancelSpeech(); });
   el('clearBtn').addEventListener('click', () => { if (active) stop(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && active) stop(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && active && !window.liaWatch?.active) stop(); });
   window.addEventListener('pagehide', stop);
   function clearImage() { image = undefined; el('imagePreview').hidden = true; el('imagePreview').querySelector('img').removeAttribute('src'); }
   async function attach(source) {
@@ -148,5 +149,9 @@
   el('cameraCapture').onclick = () => capture(false);
   el('screenCapture').onclick = () => capture(true);
   function beginTurn() { bargeText = ''; generation++; pause(); cancelSpeech(); }
-  window.liaLive = {get active() {return active;}, get image() {return image;}, pause, beginTurn, stop, reply, clearImage};
+  // Game commentary: treat her own words as echo, so the mic doesn't send them back as your message;
+  // real speech from you (2+ words that aren't hers) still interrupts her, like normal barge-in.
+  function commentary(text) { if (!active) return; bargeText = text; paused = false; listenAgain(); }
+  function commentaryDone(text) { if (bargeText === text) bargeText = ''; }
+  window.liaLive = {get active() {return active;}, get image() {return image;}, pause, beginTurn, stop, reply, clearImage, commentary, commentaryDone};
 })();
