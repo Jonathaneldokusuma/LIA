@@ -1,0 +1,21 @@
+.live-tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:10px 0 2px; }
+.live-tools .text-btn { padding:4px 6px; font-size:13px; }
+#liveStatus { flex-basis:100%; min-height:16px; }
+.live-tools button { min-height:36px; }
+#liveToggle { border:1px solid #648b84; border-radius:18px; padding:6px 14px; }
+#liveToggle[aria-pressed="true"] { background:#254b42; color:#d6f9e9; }
+#liveStatus,.live-note { color:#8caaa3; font-size:12px; }
+.live-note { margin:4px 0 8px; max-width:760px; line-height:1.5; }
+#imagePreview { padding:8px; border:1px solid #648b84; border-radius:12px; width:fit-content; }
+#imagePreview[hidden] { display:none; }
+#imagePreview img { display:block; width:auto; max-width:240px; max-height:140px; border-radius:8px; }
+#chatView .chat-controls { grid-column:2; grid-row:3; }
+#chatView .chat-controls .hint { padding-top:2px; gap:4px 14px; font-size:13px; }
+@media(max-width:900px) { #chatView .chat-controls { grid-column:1; grid-row:4; } }
+
+.health-list{display:grid;gap:4px;margin:6px 0;font-size:.85rem}
+.health-list .ok{color:#3fb37f}.health-list .bad{color:#e0795b}
+.memory-toast{position:absolute;left:12px;right:12px;bottom:12px;z-index:5;background:rgba(20,22,30,.92);color:#f3f3f6;border-radius:12px;padding:10px 12px;font-size:.85rem;display:grid;gap:6px;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.memory-toast .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.memory-toast button{background:none;border:1px solid rgba(255,255,255,.3);color:inherit;border-radius:8px;padding:2px 8px;cursor:pointer}
+.summary-box{white-space:pre-wrap;opacity:.85}

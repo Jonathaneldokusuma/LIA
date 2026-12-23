@@ -1,0 +1,37 @@
+# Big downloads: reinstalled by the setup steps, never committed
+node_modules/
+models/
+**/venv/
+**/tts-venv/
+**/__pycache__/
+voice/**/*.onnx
+voice/**/*.pth
+voice/**/*.index
+voice/**/*.pt
+voice/piper-models/
+voice/whisper-models/
+voice/rvc-models/
+voice/assets/
+*.pth
+*.index
+*.zip
+*.wav
+*.mp3
+*.exe
+!Lia.exe
+tools/tosu/
+games/arknights/
+
+# Personal data: memories, chat history, settings
+data/
+*.log
+*.sqlite
+
+# Third-party character art and SDK (not ours to redistribute)
+assets/avatar/
+public/assets/
+public/live2d/
+public/vendor/
+
+*.out
+voice/last-success.json

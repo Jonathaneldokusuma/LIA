@@ -1,0 +1,18 @@
+/* Desktop overlay mode (?overlay=1): only Lia, on a transparent window. */
+html.overlay,html.overlay body,html.overlay .shell,html.overlay main,html.overlay #chatView{background:transparent!important;overflow:hidden!important}
+html.overlay .rail,html.overlay .topbar,html.overlay .conversation,html.overlay .chat-controls,
+html.overlay .avatar-zoom,html.overlay #avatarStatus,html.overlay #imagePreview,html.overlay .view:not(#chatView){display:none!important}
+html.overlay main{padding:0!important;max-width:none!important}
+html.overlay #chatView{display:block!important;position:fixed;inset:0;padding:0!important}
+html.overlay #chatView .stage{position:fixed!important;inset:0!important;height:auto!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important}
+/* Nameplate only while she is doing something */
+html.overlay .stage .mood{opacity:0;transition:opacity .25s;left:50%!important;transform:translateX(-50%);bottom:6px!important}
+html.overlay.busy .stage .mood{opacity:1}
+html.overlay .lia-caption{bottom:auto;top:10px;max-width:92%;font-size:14px;border-left:3px solid var(--cobalt,#5b7fe6);text-align:left;border-radius:2px}
+/* Chat bubble: opens when you click Lia */
+html.overlay #chatForm{position:fixed!important;left:10px;right:10px;bottom:40px;z-index:20;margin:0!important;
+  display:none!important;box-shadow:0 6px 24px rgba(0,0,0,.45)!important}
+html.overlay.chatting #chatForm{display:grid!important}
+html.overlay .memory-toast{bottom:96px!important;font-size:12px}
+html.overlay body{user-select:none}
+html.overlay #chatForm input{user-select:text}

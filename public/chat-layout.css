@@ -1,0 +1,30 @@
+/* Keep the companion and composer visible; only the transcript scrolls. */
+.shell{height:100dvh;min-height:0;overflow:hidden}
+main{display:flex;flex-direction:column;min-height:0;max-width:1600px}
+.topbar{flex-shrink:0}
+.voice-note{font-size:12px;line-height:1.6;color:#a7afb0}
+.view{min-height:0;overflow:auto}
+#chatView.active-view{display:grid;flex:1;grid-template-columns:minmax(240px,.9fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:0 28px;padding-top:16px;overflow:hidden}
+#chatView .stage{grid-column:1;grid-row:1 / 4;height:auto;min-height:0;margin:0;border:1px solid #292c2e;border-radius:12px;background:radial-gradient(ellipse at 50% 40%,#23312e55,transparent 70%)}
+#chatView .live2d-canvas{height:100%;width:100%}
+#chatView .conversation{grid-column:2;grid-row:1;min-height:0;width:100%;max-width:none;margin:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 12px 0 0}
+#chatView .composer{grid-column:2;grid-row:2;width:100%;max-width:none;margin-top:12px}
+#chatView .hint{grid-column:2;grid-row:3;width:100%;max-width:none}
+@media(max-width:900px){
+  main{padding:16px 12px}
+  .rail{width:56px;padding:18px 5px}
+  .brand span:last-child,.nav-item span,.rail-foot span:last-child{display:none}
+  .brand{padding:0 4px 28px}.nav-item,.rail-foot{justify-content:center}
+  #chatView.active-view{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(140px,30dvh,280px) minmax(0,1fr) auto auto;gap:0;padding-top:8px}
+  #chatView .stage{grid-column:1;grid-row:1}
+  #chatView .conversation{grid-column:1;grid-row:2;margin-top:8px}
+  #chatView .composer{grid-column:1;grid-row:3;margin-top:8px}
+  #chatView .hint{grid-column:1;grid-row:4;margin-top:4px}
+}
+
+.message-body p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.message-body pre{position:relative;white-space:pre;overflow-x:auto;background:#121a1d;border:1px solid #34433f;border-radius:10px;padding:38px 14px 14px;max-width:100%;font-size:12px}
+.message-body code{font-family:Consolas,monospace}.message-body p code{background:#23312e;padding:2px 5px;border-radius:4px}
+.copy-code{position:absolute;right:10px;top:8px;border:0;border-radius:5px;background:#344b43;color:#d7eee4;padding:4px 9px;cursor:pointer}
+.generating .speaker:after{content:' ...';color:#9bceb9}.hint{flex-wrap:wrap;gap:12px}
+#stopReply{color:#e9bfaa}button[hidden]{display:none!important}

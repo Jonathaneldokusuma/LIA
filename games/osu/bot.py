@@ -1,0 +1,218 @@
+"""Lia's osu! player: follows a parsed beatmap in time with the song and drives mouse + Z/X keys.
+
+OFFLINE / UNRANKED PLAY ONLY. Automated input on submitted scores breaks osu! rules
+and gets accounts restricted. The service refuses to start unless the user confirms this.
+"""
+import ctypes
+import math
+import random
+import time
+from ctypes import wintypes
+
+user32 = ctypes.WinDLL('user32', use_last_error=True)
+try:
+    ctypes.WinDLL('shcore').SetProcessDpiAwareness(2)   # physical pixels, matches osu! window
+except Exception:
+    user32.SetProcessDPIAware()
+ctypes.WinDLL('winmm').timeBeginPeriod(1)            # 1 ms sleep resolution
+
+KEYEVENTF_SCANCODE, KEYEVENTF_KEYUP = 0x0008, 0x0002
+SCAN = {'z': 0x2C, 'x': 0x2D}
+VK_F10 = 0x79
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [('wVk', wintypes.WORD), ('wScan', wintypes.WORD), ('dwFlags', wintypes.DWORD),
+                ('time', wintypes.DWORD), ('dwExtraInfo', ctypes.POINTER(wintypes.ULONG))]
+
+
+class INPUT(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [('ki', KEYBDINPUT), ('padding', ctypes.c_byte * 32)]
+    _anonymous_ = ('u',)
+    _fields_ = [('type', wintypes.DWORD), ('u', _U)]
+
+
+def key(name, down):
+    event = INPUT(type=1)
+    event.ki = KEYBDINPUT(0, SCAN[name], KEYEVENTF_SCANCODE | (0 if down else KEYEVENTF_KEYUP), 0, None)
+    user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
+
+
+def move(x, y):
+    user32.SetCursorPos(int(round(x)), int(round(y)))
+
+
+def stop_pressed():
+    return bool(user32.GetAsyncKeyState(VK_F10) & 0x8000)
+
+
+def find_osu_window():
+    """Client area of the osu! stable window, in screen pixels: (left, top, width, height)."""
+    found = []
+    get_pid = ctypes.WinDLL('user32').GetWindowThreadProcessId
+    kernel32 = ctypes.WinDLL('kernel32')
+
+    def callback(hwnd, _):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        pid = wintypes.DWORD()
+        get_pid(hwnd, ctypes.byref(pid))
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)
+        if handle:
+            buffer = ctypes.create_unicode_buffer(260)
+            size = wintypes.DWORD(260)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)) and buffer.value.lower().endswith('osu!.exe'):
+                found.append(hwnd)
+            kernel32.CloseHandle(handle)
+        return True
+    user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(callback), 0)
+    find_osu_window.minimized = bool(found) and all(user32.IsIconic(h) for h in found)
+    for hwnd in found:
+        rect = wintypes.RECT()
+        user32.GetClientRect(hwnd, ctypes.byref(rect))
+        if rect.right > 200 and rect.bottom > 200:
+            origin = wintypes.POINT(0, 0)
+            user32.ClientToScreen(hwnd, ctypes.byref(origin))
+            return origin.x, origin.y, rect.right, rect.bottom
+    return None
+
+
+class Playfield:
+    """osu! stable maps the 512x384 field into the window with 4:3 scaling based on height."""
+    def __init__(self, window, offset=(0, 0)):
+        left, top, width, height = window
+        self.scale = height / 480
+        self.ox = left + (width - 512 * self.scale) / 2 + offset[0]
+        self.oy = top + (height - 384 * self.scale) / 2 + 8 * self.scale + offset[1]
+
+    def screen(self, x, y):
+        return self.ox + x * self.scale, self.oy + y * self.scale
+
+
+SKILLS = {
+    # aim error (fraction of circle radius), timing error sigma (ms), chance to whiff a note, reaction lag (ms)
+    'beginner': (0.75, 45, 0.08, 60),
+    'casual':   (0.45, 25, 0.03, 35),
+    'good':     (0.25, 14, 0.01, 20),
+    'pro':      (0.10, 7, 0.002, 10),
+}
+
+
+class Player:
+    def __init__(self, beatmap, clock, field, skill='casual', on_event=None, alive=lambda: True):
+        self.map, self.clock, self.field, self.alive = beatmap, clock, field, alive
+        self.aim, self.timing, self.whiff, self.lag = SKILLS.get(skill, SKILLS['casual'])
+        self.on_event = on_event or (lambda *_: None)
+        self.running = False
+        self.rng = random.Random()
+
+    def plan(self):
+        """Decide per-object offsets once, so the cursor path is smooth and consistent."""
+        radius = self.map.radius
+        # Hard maps have tight windows (OD9: 300 = ±26ms, 50 = ±75ms). Keep timing noise a fraction
+        # of the 50 window so a 5* map costs some 100s, not a pile of misses; clamp outliers.
+        window50 = 200 - 10 * getattr(self.map, 'od', 5)
+        sigma = min(self.timing, window50 * 0.22)
+        plan = []
+        for obj in self.map.objects:
+            miss = self.rng.random() < self.whiff
+            angle = self.rng.uniform(0, 2 * math.pi)
+            spread = min(abs(self.rng.gauss(0, self.aim)), 0.8) * radius
+            if miss:
+                spread = radius * self.rng.uniform(1.3, 2.2)   # a human-looking miss: near, but outside
+            error = max(-window50 * 0.6, min(window50 * 0.6, self.rng.gauss(0, sigma)))
+            press = obj.time + error
+            plan.append({'obj': obj, 'dx': math.cos(angle) * spread, 'dy': math.sin(angle) * spread,
+                         'press': press, 'miss': miss})
+        return plan
+
+    def run(self):
+        self.running = True
+        plan = self.plan()
+        objects = self.map.objects
+        preempt = self.map.preempt
+        index, held, alternate, held_done = 0, None, 'z', True
+        release_at = 0.0
+        last_pos = (256, 192)
+        last_now = -1e9
+        self.on_event('start', {'title': self.map.title, 'version': self.map.version, 'objects': len(objects)})
+        last_end = max(o.end_time for o in objects) if objects else 0
+        past_since = None
+        while self.running:
+            if stop_pressed():
+                self.on_event('stopped', {'reason': 'F10'})
+                break
+            if not self.alive():                  # quit to song select
+                self.on_event('quit', {})
+                break
+            now = self.clock()
+            if now is not None and now < last_now - 1000:   # retry: song jumped back to the start
+                plan, index, last_pos = self.plan(), 0, (256, 192)
+                if held:
+                    key(held, False); held = None
+                self.on_event('retry', {})
+            if now is not None:
+                last_now = now
+            if now is None:                       # paused / left gameplay
+                if held:
+                    key(held, False); held = None
+                time.sleep(0.01)
+                continue
+            if index >= len(plan):
+                # Over only if the song stays past the last note; a stale reading corrects itself quickly.
+                past_since = past_since or time.perf_counter()
+                if now > last_end + 300 and time.perf_counter() - past_since > 1.5:
+                    break
+                time.sleep(0.005)
+                continue
+            past_since = None
+            step = plan[index]
+            obj = step['obj']
+            if obj.end_time < now - 300 and not held:
+                index += 1                        # far behind (stale clock or late start): skip, don't spam keys
+                continue
+            # --- aim ---
+            if obj.kind == 'spinner' and now >= obj.time:
+                angle = (now - obj.time) / 1000 * 2 * math.pi * 5.5       # ~330 rpm, plausibly human
+                target = (256 + 60 * math.cos(angle), 192 + 60 * math.sin(angle))
+            elif obj.kind == 'slider' and now >= obj.time:
+                ox, oy = obj.position(now)
+                target = (ox + step['dx'] * 0.5, oy + step['dy'] * 0.5)
+            else:
+                # Glide from the previous object toward this one, easing in like a hand would.
+                # Arrive a little before the press (which may be early), and let reaction lag
+                # take at most a fifth of the gap, so fast jumps and streams still land.
+                start = plan[index - 1]['obj'].end_time if index else obj.time - preempt
+                start = max(start, obj.time - preempt)
+                arrive = min(obj.time, step['press']) - 6
+                begin = start + min(self.lag, max(0.0, arrive - start) * 0.2)
+                k = 1.0 if now >= arrive else max(0.0, min(1.0, (now - begin) / max(1.0, arrive - begin)))
+                k = k * k * (3 - 2 * k)
+                tx, ty = obj.x + step['dx'], obj.y + step['dy']
+                target = (last_pos[0] + (tx - last_pos[0]) * k, last_pos[1] + (ty - last_pos[1]) * k)
+            move(*self.field.screen(*target))
+            # --- keys ---
+            # Release on schedule, or early when the next note arrives (alternating like a real player).
+            if held and (now >= release_at or (held_done and now >= step['press'])):
+                key(held, False); held = None
+            if not held and now >= step['press']:
+                alternate = 'x' if alternate == 'z' else 'z'
+                if not (step['miss'] and obj.kind == 'circle'):
+                    key(alternate, True); held = alternate
+                held_done = obj.kind == 'circle'
+                end = obj.end_time if obj.kind != 'circle' else now
+                release_at = max(end, now) + self.rng.uniform(25, 55)
+                last_pos = obj.end_position() if obj.kind == 'slider' else (256, 192) if obj.kind == 'spinner' else (obj.x + step['dx'], obj.y + step['dy'])
+                if obj.kind == 'circle' or now >= obj.end_time:
+                    index += 1
+            elif held and obj.kind != 'circle' and now >= obj.end_time:
+                index += 1; held_done = True
+            time.sleep(0.001)
+        if held:
+            key(held, False)
+        self.running = False
+        self.on_event('finished', {})
+
+    def stop(self):
+        self.running = False

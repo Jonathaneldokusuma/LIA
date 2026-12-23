@@ -1,0 +1,6 @@
+{
+  "en": {"label": "English", "locale": "en-US", "model": "en_US-lessac-medium", "sample": "Hello, I am Lia. I am happy to spend some quiet time with you."},
+  "id": {"label": "Bahasa Indonesia", "locale": "id-ID", "model": "id_ID-news_tts-medium", "sample": "Halo, aku Lia. Aku senang bisa menemanimu. Apa kabarmu hari ini?"},
+  "es": {"label": "Español", "locale": "es-MX", "model": "es_MX-ald-medium", "sample": "Hola, soy Lia. Me alegra estar aquí contigo. ¿Cómo estás hoy?"},
+  "fr": {"label": "Français", "locale": "fr-FR", "model": "fr_FR-siwis-medium", "sample": "Bonjour, je suis Lia. Je suis heureuse de passer un moment avec toi."}
+}

@@ -1,0 +1,183 @@
+import argparse
+import os
+import tempfile
+import warnings
+import logging
+import sys
+import json
+import time
+import traceback
+
+# These two legacy APIs are required by the supplied RVC/fairseq checkpoint.
+# Suppress only their deprecation notices; runtime warnings/errors remain visible.
+warnings.filterwarnings('ignore', message=r'`torch.jit.script` is deprecated.*', category=FutureWarning)
+warnings.filterwarnings('ignore', message=r'`torch.nn.utils.weight_norm` is deprecated.*', category=FutureWarning)
+logging.getLogger('fairseq').setLevel(logging.WARNING)
+import torch
+import numpy as np
+import soundfile as sf
+from audio_chunks import chunk_ranges, join_chunks
+
+# rvc-python/fairseq expects the pre-PyTorch-2.6 checkpoint loading behavior.
+# The checkpoint is local and explicitly supplied by the user.
+_torch_load = torch.load
+
+def _legacy_load(*args, **kwargs):
+    kwargs.setdefault("weights_only", False)
+    return _torch_load(*args, **kwargs)
+
+torch.load = _legacy_load
+
+from rvc_python.infer import RVCInference
+import parselmouth
+import importlib
+
+
+def require_local_models(lib_dir):
+    for filename in ('hubert_base.pt', 'rmvpe.pt', 'rmvpe.onnx'):
+        if not os.path.isfile(os.path.join(lib_dir, 'base_model', filename)):
+            raise FileNotFoundError(f'Offline RVC model missing: {filename}')
+
+
+# The upstream constructor auto-downloads missing files. Runtime must stay offline.
+importlib.import_module('rvc_python.infer').download_rvc_models = require_local_models
+
+
+_reference_medians = {}
+
+
+def _voiced_median(path):
+    sound = parselmouth.Sound(path)
+    pitch = sound.to_pitch_ac(pitch_floor=65, pitch_ceiling=600)
+    voiced = pitch.selected_array['frequency']
+    voiced = voiced[voiced > 0]
+    return float(np.median(voiced)) if len(voiced) >= 5 else None
+
+
+def reference_pitch(source, reference):
+    """Match voiced median pitch, rather than shifting every language by +2."""
+    # The reference never changes while the worker runs; analyse it once.
+    key = (os.path.abspath(reference), os.path.getmtime(reference))
+    if key not in _reference_medians:
+        _reference_medians[key] = _voiced_median(reference)
+    target = _reference_medians[key]
+    current = _voiced_median(source)
+    if not target or not current:
+        return 0
+    return int(np.clip(np.rint(12 * np.log2(target / current)), -12, 12))
+
+
+_rvc = None
+_thread_setup = False
+
+
+def pick_device():
+    """LIA_RVC_DEVICE=cpu|cuda|auto. Auto uses the GPU only with enough free VRAM
+    (Ollama shares the same 4 GB card), otherwise stays on CPU."""
+    wanted = os.environ.get('LIA_RVC_DEVICE', 'auto').lower()
+    if wanted == 'cpu' or not torch.cuda.is_available():
+        return 'cpu:0'
+    if wanted == 'auto':
+        try:
+            free, _ = torch.cuda.mem_get_info()
+            if free < 900 * 1024 * 1024:
+                return 'cpu:0'
+        except Exception:
+            return 'cpu:0'
+    return 'cuda:0'
+
+
+def main(argv=None):
+    global _rvc, _thread_setup
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--version", default="v2", choices=["v1", "v2"])
+    parser.add_argument("--pitch", type=int, default=0)
+    parser.add_argument("--reference")
+    parser.add_argument("--method", default="rmvpe", choices=["harvest", "rmvpe", "crepe", "pm"])
+    args = parser.parse_args(argv)
+
+    # Keep only one generated voice file to avoid accumulating large WAVs.
+    output_dir = os.path.dirname(os.path.abspath(args.output))
+    os.makedirs(output_dir, exist_ok=True)
+    if os.path.abspath(args.input) == os.path.abspath(args.output):
+        raise ValueError('Input and output paths must differ')
+    if not _thread_setup:
+        torch.set_num_threads(2)
+        torch.set_num_interop_threads(1)
+        _thread_setup = True
+    # Avoid the native CPU convolution path that crashed with 0xC0000005.
+    torch.backends.mkldnn.enabled = False
+    source, source_rate = sf.read(args.input, dtype='float32', always_2d=True)
+    source = source.mean(axis=1)
+    if not len(source) or not np.isfinite(source).all():
+        raise ValueError('Input audio is empty or non-finite')
+
+    key = (args.model, args.version)
+    if _rvc is None or _rvc[0] != key:
+        device = pick_device()
+        try:
+            _rvc = (key, RVCInference(device=device, model_path=args.model, index_path="", version=args.version))
+        except Exception as error:
+            if device == 'cpu:0':
+                raise
+            print(f'RVC GPU unavailable ({error}); using CPU', file=sys.stderr, flush=True)
+            _rvc = (key, RVCInference(device='cpu:0', model_path=args.model, index_path="", version=args.version))
+    rvc = _rvc[1]
+    pitch = reference_pitch(args.input, args.reference) if args.reference else args.pitch
+    rvc.set_params(f0method=args.method, index_rate=0, protect=0.33,
+                   rms_mix_rate=1, f0up_key=pitch)
+    ranges = list(chunk_ranges(len(source), source_rate))
+    sample_rate = rvc.vc.tgt_sr
+    print(f'RVC_START seconds={len(source)/source_rate:.2f} chunks={len(ranges)} backend={rvc.device if hasattr(rvc, "device") else "cpu"}', flush=True)
+    with tempfile.TemporaryDirectory(prefix='lia-rvc-', dir=output_dir) as scratch:
+        chunk_input = os.path.join(scratch, 'input.wav')
+        chunk_output = os.path.join(scratch, 'output.wav')
+
+        def converted_chunks():
+            for number, (start, end) in enumerate(ranges, 1):
+                sf.write(chunk_input, source[start:end], source_rate, subtype='FLOAT')
+                if os.path.exists(chunk_output):
+                    os.unlink(chunk_output)
+                with torch.inference_mode():
+                    rvc.infer_file(chunk_input, chunk_output)
+                audio, actual_rate = sf.read(chunk_output, dtype='float32')
+                if actual_rate != sample_rate or audio.ndim != 1 or not len(audio):
+                    raise RuntimeError('RVC produced an invalid audio chunk')
+                print(f'RVC_CHUNK {number}/{len(ranges)}', flush=True)
+                yield start, end, audio
+
+        audio = join_chunks(converted_chunks(), len(source), source_rate, sample_rate)
+    if not len(audio) or not np.isfinite(audio).all() or not np.any(audio):
+        raise RuntimeError('RVC produced empty or invalid audio')
+    peak = np.max(np.abs(audio))
+    if peak > .9:
+        audio *= .9 / peak
+    sf.write(args.output, audio, sample_rate, subtype='PCM_16')
+    print(f'RVC_PITCH={pitch}')
+    print(f"RVC_OUTPUT={os.path.abspath(args.output)}")
+
+
+if __name__ == "__main__":
+    if '--worker' in sys.argv:
+        for line in sys.stdin:
+            job = {}
+            started = time.monotonic()
+            try:
+                job = json.loads(line)
+                if isinstance(job['args'], dict) and job['args'].get('warmup'):
+                    # Load HuBERT + the Amiya checkpoint now so the first reply is fast.
+                    key = (job['args']['warmup'], 'v2')
+                    if _rvc is None or _rvc[0] != key:
+                        _rvc = (key, RVCInference(device=pick_device(), model_path=key[0], index_path='', version='v2'))
+                else:
+                    main(job['args'])
+                result = {'id': job['id'], 'ok': True, 'seconds': round(time.monotonic() - started, 3)}
+            except Exception as error:
+                traceback.print_exc(file=sys.stderr)
+                result = {'id': job.get('id'), 'ok': False, 'error': str(error)}
+            print('LIA_RVC_RESULT ' + json.dumps(result), flush=True)
+    else:
+        main()

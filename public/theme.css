@@ -1,0 +1,129 @@
+/* Lia's look, taken from her character instead of generic dark-mode defaults:
+   ink-navy uniform, paper-white collar, cobalt ribbon, gold buttons.
+   Flat surfaces, no glows/gradients, small radii, Windows' own type families. */
+:root{
+  --ink:#0f1117; --panel:#151922; --panel-2:#1b202b; --line:#262c38; --line-2:#323a49;
+  --paper:#ece8df; --text:#d4d2cc; --muted:#8a8f9b; --faint:#5d6370;
+  --cobalt:#5b7fe6; --cobalt-ink:#1d2a4f; --gold:#e2ad4b; --gold-ink:#3a2c12; --alert:#e2735b;
+  --display:"Bahnschrift","Segoe UI Variable Display","Segoe UI",sans-serif;
+  --body:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono","Consolas",monospace;
+  font-family:var(--body); color:var(--text); background:var(--ink);
+}
+body{background:var(--ink)!important}
+::selection{background:var(--cobalt);color:#fff}
+
+/* ---------- Sidebar ---------- */
+.rail{background:#0c0e13!important;border-right:1px solid var(--line)}
+.brand{font-family:var(--display);font-weight:600;font-size:20px;letter-spacing:.02em}
+.brand-mark{background:var(--paper)!important;color:var(--ink)!important;border-radius:3px!important;font-family:var(--display);font-weight:700}
+.nav-item{color:var(--muted);border-radius:4px!important;font-size:14px;position:relative}
+.nav-item:hover{background:var(--panel)!important;color:var(--paper)}
+.nav-item.active{background:var(--panel)!important;color:var(--paper)!important}
+.nav-item.active::before{content:"";position:absolute;left:-16px;top:10px;bottom:10px;width:3px;background:var(--gold)}
+.rail-foot{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.status-dot,.mood-dot{background:var(--cobalt)!important;box-shadow:none!important;border-radius:1px!important;width:6px!important;height:6px!important}
+
+/* ---------- Top bar: a nameplate, not a landing-page hero ---------- */
+.eyebrow{display:none}
+.topbar{border-bottom:1px solid var(--line)!important;padding-bottom:14px!important}
+.topbar h1{font-family:var(--display);font-weight:600;font-size:26px!important;color:var(--paper);letter-spacing:.01em}
+.topbar h1 .online{display:none}
+.pill{font-family:var(--mono);font-size:11px!important;color:var(--muted)!important;border:1px solid var(--line)!important;border-radius:3px!important;background:transparent}
+.icon-btn{background:transparent!important;border:1px solid var(--line)!important;color:var(--muted)!important;border-radius:4px!important}
+.icon-btn:hover{color:var(--paper)!important;border-color:var(--line-2)!important}
+
+/* ---------- Stage: built around the avatar, like a stream frame ---------- */
+#chatView .stage{background:var(--panel)!important;border:1px solid var(--line)!important;border-radius:4px!important}
+.stage .mood{left:12px!important;bottom:12px!important;right:auto!important;background:var(--ink)!important;border-left:3px solid var(--cobalt);border-radius:0!important;padding:6px 10px 6px 9px!important;font-size:12px;color:var(--text)}
+.stage .mood::before{content:"LIA";font-family:var(--display);font-weight:700;color:var(--paper);letter-spacing:.08em;margin-right:4px}
+.stage .mood-dot{display:none!important}
+#avatarStatus{background:transparent!important;color:var(--faint)!important;font-family:var(--mono);font-size:10px!important;text-align:right!important;padding-right:12px;bottom:14px!important}
+.avatar-zoom{background:var(--ink)!important;border:1px solid var(--line);border-radius:3px!important;font-family:var(--mono);font-size:11px!important;color:var(--muted)!important;opacity:.35;transition:opacity .15s}
+.stage:hover .avatar-zoom{opacity:1}
+.avatar-zoom input{accent-color:var(--cobalt)!important}
+/* Live subtitles of what Lia is saying */
+.lia-caption{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:7;max-width:86%;width:max-content;
+  background:rgba(10,12,17,.88);color:var(--paper);font-size:15px;line-height:1.45;padding:7px 12px;border-radius:2px;text-align:center;
+  pointer-events:none;opacity:0;transition:opacity .2s}
+.lia-caption.on{opacity:1}
+
+/* ---------- Chat: a transcript, not stacked cards ---------- */
+.message{border:0!important;padding:10px 0!important}
+.message + .message{border-top:1px solid #1c212b!important}
+.speaker{font-family:var(--display);font-size:12px!important;font-weight:600!important;letter-spacing:.06em!important;color:var(--cobalt)!important;text-transform:uppercase}
+.message.user .speaker{color:var(--gold)!important}
+.speaker span{font-family:var(--mono);font-weight:400;color:var(--faint)!important;letter-spacing:0!important;text-transform:none;font-size:11px}
+.message p,.message-body p{color:var(--text)!important;font-size:14.5px!important;line-height:1.6!important;margin:4px 0 0!important}
+.message.user p{color:var(--paper)!important}
+.message-body pre{background:#0b0d12!important;border:1px solid var(--line)!important;border-radius:3px!important}
+.message-body p code{background:var(--panel-2)!important;border-radius:2px!important}
+.copy-code{background:var(--panel-2)!important;color:var(--text)!important;border-radius:2px!important}
+.generating .speaker:after{color:var(--muted)!important}
+
+/* ---------- Composer ---------- */
+.composer{background:var(--panel)!important;border:1px solid var(--line-2)!important;border-radius:4px!important;box-shadow:none!important}
+.composer:focus-within{border-color:var(--cobalt)!important;box-shadow:none!important}
+.composer input{color:var(--paper)!important;font-size:15px}
+.composer input::placeholder{color:var(--faint)}
+.composer .round-btn{color:var(--muted)!important}
+.composer .send-btn{background:var(--paper)!important;color:var(--ink)!important;border-radius:3px!important}
+.composer .send-btn:hover{background:#fff!important}
+.composer .send-btn:disabled{background:var(--line-2)!important;color:var(--muted)!important}
+.round-btn.listening{color:var(--alert)!important;box-shadow:none!important}
+
+/* ---------- Controls under the chat ---------- */
+#liveToggle{border:1px solid var(--line-2)!important;border-radius:3px!important;color:var(--paper)!important;font-weight:600;padding:6px 12px!important}
+#liveToggle[aria-pressed="true"]{background:var(--alert)!important;border-color:var(--alert)!important;color:#fff!important}
+#liveToggle[aria-pressed="true"]::before{content:"● ";}
+.text-btn{color:var(--muted)!important;font-size:13px!important}
+.text-btn:hover{color:var(--paper)!important}
+#liveStatus{color:var(--faint)!important;font-family:var(--mono);font-size:11px!important}
+.voice-setting{color:var(--muted)!important;font-size:12.5px!important}
+.voice-setting input,input[type=checkbox]{accent-color:var(--cobalt)!important}
+#audioAction{background:transparent!important;border:1px solid var(--line-2)!important;color:var(--paper)!important;border-radius:3px!important}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold)!important;outline-offset:2px}
+.memory-toast{background:var(--ink)!important;border:1px solid var(--line-2);border-left:3px solid var(--gold);border-radius:2px!important;box-shadow:none!important}
+.memory-toast button{border-radius:2px!important}
+
+/* ---------- Pages ---------- */
+.section-heading{border-bottom:1px solid var(--line)!important;padding-top:28px!important}
+.section-heading h2{font-family:var(--display);font-weight:600;color:var(--paper);font-size:26px!important}
+.memory-item{border-bottom:1px solid var(--line)!important;color:var(--text)!important}
+.settings-list label{color:var(--muted)!important}
+.settings-list input,.settings-list select,.memory-form input,select{background:var(--panel)!important;border:1px solid var(--line-2)!important;border-radius:3px!important;color:var(--paper)!important}
+.setting-note{border-top:1px solid var(--line)!important}
+.setting-note code{color:var(--gold)!important;font-family:var(--mono)}
+.health-list{font-family:var(--mono);font-size:12px!important}
+.health-list .ok{color:#7fb88f!important}.health-list .bad{color:var(--alert)!important}
+
+/* osu! page: a results screen, not a dashboard of rounded cards */
+body #osuView .osu-toolbar button,body #osuView .osu-toolbar select{border-radius:3px;background:var(--panel);border-color:var(--line-2);color:var(--paper)}
+body #osuView .osu-toolbar #osuPlay{background:var(--paper);border-color:var(--paper);color:var(--ink)}
+body #osuView .osu-toolbar #osuStop{background:var(--alert);border-color:var(--alert);color:#fff}
+body #osuView .osu-safety{border-radius:2px;background:transparent;border:0;border-left:3px solid var(--gold);color:var(--text);padding:8px 14px}
+body #osuView .osu-safety strong{color:var(--gold)}
+body #osuView h3{font-family:var(--display);font-weight:600;text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:var(--muted)}
+body #osuView .osu-grid{gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+body #osuView .osu-stat{background:transparent;border:0;border-radius:0;padding:12px 16px 12px 0}
+body #osuView .osu-stat + .osu-stat{border-left:1px solid var(--line);padding-left:16px}
+body #osuView .osu-stat small{font-family:var(--mono);text-transform:none;letter-spacing:0;color:var(--faint)}
+body #osuView .osu-stat strong{font-family:var(--display);font-weight:600;font-size:30px;color:var(--paper)}
+body #osuView #osuMap{font-family:var(--display);font-size:17px;color:var(--paper)}
+body #osuView .osu-checks{font-size:13px}
+body #osuView .osu-checks .ok{color:#7fb88f}body #osuView .osu-checks .bad{color:var(--alert)}
+body #osuView #osuLog{font-size:13px;color:var(--text)}
+body #arknightsView .ak-toolbar button,body #arknightsView .ak-upload{border-radius:3px;background:var(--panel);border-color:var(--line-2)}
+
+/* Hidden popups must stay hidden even with display rules on their class */
+.memory-toast[hidden],[hidden]{display:none!important}
+
+/* Quiet scrollbars that match the panels */
+*{scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:0}
+::-webkit-scrollbar-thumb:hover{background:#4a5466}
+::-webkit-scrollbar-button{display:none;height:0}
+
+.rail-foot span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -1,0 +1,712 @@
+{
+  "af-ZA": {
+    "locale": "af-ZA",
+    "voice": "af-ZA-AdriNeural",
+    "label": "af-ZA"
+  },
+  "am-ET": {
+    "locale": "am-ET",
+    "voice": "am-ET-MekdesNeural",
+    "label": "am-ET"
+  },
+  "ar-AE": {
+    "locale": "ar-AE",
+    "voice": "ar-AE-FatimaNeural",
+    "label": "ar-AE"
+  },
+  "ar-BH": {
+    "locale": "ar-BH",
+    "voice": "ar-BH-LailaNeural",
+    "label": "ar-BH"
+  },
+  "ar-DZ": {
+    "locale": "ar-DZ",
+    "voice": "ar-DZ-AminaNeural",
+    "label": "ar-DZ"
+  },
+  "ar-EG": {
+    "locale": "ar-EG",
+    "voice": "ar-EG-SalmaNeural",
+    "label": "ar-EG"
+  },
+  "ar-IQ": {
+    "locale": "ar-IQ",
+    "voice": "ar-IQ-RanaNeural",
+    "label": "ar-IQ"
+  },
+  "ar-JO": {
+    "locale": "ar-JO",
+    "voice": "ar-JO-SanaNeural",
+    "label": "ar-JO"
+  },
+  "ar-KW": {
+    "locale": "ar-KW",
+    "voice": "ar-KW-NouraNeural",
+    "label": "ar-KW"
+  },
+  "ar-LB": {
+    "locale": "ar-LB",
+    "voice": "ar-LB-LaylaNeural",
+    "label": "ar-LB"
+  },
+  "ar-LY": {
+    "locale": "ar-LY",
+    "voice": "ar-LY-ImanNeural",
+    "label": "ar-LY"
+  },
+  "ar-MA": {
+    "locale": "ar-MA",
+    "voice": "ar-MA-MounaNeural",
+    "label": "ar-MA"
+  },
+  "ar-OM": {
+    "locale": "ar-OM",
+    "voice": "ar-OM-AyshaNeural",
+    "label": "ar-OM"
+  },
+  "ar-QA": {
+    "locale": "ar-QA",
+    "voice": "ar-QA-AmalNeural",
+    "label": "ar-QA"
+  },
+  "ar-SA": {
+    "locale": "ar-SA",
+    "voice": "ar-SA-ZariyahNeural",
+    "label": "ar-SA"
+  },
+  "ar-SY": {
+    "locale": "ar-SY",
+    "voice": "ar-SY-AmanyNeural",
+    "label": "ar-SY"
+  },
+  "ar-TN": {
+    "locale": "ar-TN",
+    "voice": "ar-TN-ReemNeural",
+    "label": "ar-TN"
+  },
+  "ar-YE": {
+    "locale": "ar-YE",
+    "voice": "ar-YE-MaryamNeural",
+    "label": "ar-YE"
+  },
+  "az-AZ": {
+    "locale": "az-AZ",
+    "voice": "az-AZ-BanuNeural",
+    "label": "az-AZ"
+  },
+  "bg-BG": {
+    "locale": "bg-BG",
+    "voice": "bg-BG-KalinaNeural",
+    "label": "bg-BG"
+  },
+  "bn-BD": {
+    "locale": "bn-BD",
+    "voice": "bn-BD-NabanitaNeural",
+    "label": "bn-BD"
+  },
+  "bn-IN": {
+    "locale": "bn-IN",
+    "voice": "bn-IN-TanishaaNeural",
+    "label": "bn-IN"
+  },
+  "bs-BA": {
+    "locale": "bs-BA",
+    "voice": "bs-BA-VesnaNeural",
+    "label": "bs-BA"
+  },
+  "ca-ES": {
+    "locale": "ca-ES",
+    "voice": "ca-ES-JoanaNeural",
+    "label": "ca-ES"
+  },
+  "cs-CZ": {
+    "locale": "cs-CZ",
+    "voice": "cs-CZ-VlastaNeural",
+    "label": "cs-CZ"
+  },
+  "cy-GB": {
+    "locale": "cy-GB",
+    "voice": "cy-GB-NiaNeural",
+    "label": "cy-GB"
+  },
+  "da-DK": {
+    "locale": "da-DK",
+    "voice": "da-DK-ChristelNeural",
+    "label": "da-DK"
+  },
+  "de-AT": {
+    "locale": "de-AT",
+    "voice": "de-AT-IngridNeural",
+    "label": "de-AT"
+  },
+  "de-CH": {
+    "locale": "de-CH",
+    "voice": "de-CH-LeniNeural",
+    "label": "de-CH"
+  },
+  "de-DE": {
+    "locale": "de-DE",
+    "voice": "de-DE-AmalaNeural",
+    "label": "de-DE"
+  },
+  "el-GR": {
+    "locale": "el-GR",
+    "voice": "el-GR-AthinaNeural",
+    "label": "el-GR"
+  },
+  "en-AU": {
+    "locale": "en-AU",
+    "voice": "en-AU-NatashaNeural",
+    "label": "en-AU"
+  },
+  "en-CA": {
+    "locale": "en-CA",
+    "voice": "en-CA-ClaraNeural",
+    "label": "en-CA"
+  },
+  "en-GB": {
+    "locale": "en-GB",
+    "voice": "en-GB-LibbyNeural",
+    "label": "en-GB"
+  },
+  "en-HK": {
+    "locale": "en-HK",
+    "voice": "en-HK-YanNeural",
+    "label": "en-HK"
+  },
+  "en-IE": {
+    "locale": "en-IE",
+    "voice": "en-IE-EmilyNeural",
+    "label": "en-IE"
+  },
+  "en-IN": {
+    "locale": "en-IN",
+    "voice": "en-IN-NeerjaExpressiveNeural",
+    "label": "en-IN"
+  },
+  "en-KE": {
+    "locale": "en-KE",
+    "voice": "en-KE-AsiliaNeural",
+    "label": "en-KE"
+  },
+  "en-NG": {
+    "locale": "en-NG",
+    "voice": "en-NG-EzinneNeural",
+    "label": "en-NG"
+  },
+  "en-NZ": {
+    "locale": "en-NZ",
+    "voice": "en-NZ-MollyNeural",
+    "label": "en-NZ"
+  },
+  "en-PH": {
+    "locale": "en-PH",
+    "voice": "en-PH-RosaNeural",
+    "label": "en-PH"
+  },
+  "en-SG": {
+    "locale": "en-SG",
+    "voice": "en-SG-LunaNeural",
+    "label": "en-SG"
+  },
+  "en-TZ": {
+    "locale": "en-TZ",
+    "voice": "en-TZ-ImaniNeural",
+    "label": "en-TZ"
+  },
+  "en-US": {
+    "locale": "en-US",
+    "voice": "en-US-AnaNeural",
+    "label": "en-US"
+  },
+  "en-ZA": {
+    "locale": "en-ZA",
+    "voice": "en-ZA-LeahNeural",
+    "label": "en-ZA"
+  },
+  "es-AR": {
+    "locale": "es-AR",
+    "voice": "es-AR-ElenaNeural",
+    "label": "es-AR"
+  },
+  "es-BO": {
+    "locale": "es-BO",
+    "voice": "es-BO-SofiaNeural",
+    "label": "es-BO"
+  },
+  "es-CL": {
+    "locale": "es-CL",
+    "voice": "es-CL-CatalinaNeural",
+    "label": "es-CL"
+  },
+  "es-CO": {
+    "locale": "es-CO",
+    "voice": "es-CO-SalomeNeural",
+    "label": "es-CO"
+  },
+  "es-CR": {
+    "locale": "es-CR",
+    "voice": "es-CR-MariaNeural",
+    "label": "es-CR"
+  },
+  "es-CU": {
+    "locale": "es-CU",
+    "voice": "es-CU-BelkysNeural",
+    "label": "es-CU"
+  },
+  "es-DO": {
+    "locale": "es-DO",
+    "voice": "es-DO-RamonaNeural",
+    "label": "es-DO"
+  },
+  "es-EC": {
+    "locale": "es-EC",
+    "voice": "es-EC-AndreaNeural",
+    "label": "es-EC"
+  },
+  "es-ES": {
+    "locale": "es-ES",
+    "voice": "es-ES-ElviraNeural",
+    "label": "es-ES"
+  },
+  "es-GQ": {
+    "locale": "es-GQ",
+    "voice": "es-GQ-TeresaNeural",
+    "label": "es-GQ"
+  },
+  "es-GT": {
+    "locale": "es-GT",
+    "voice": "es-GT-MartaNeural",
+    "label": "es-GT"
+  },
+  "es-HN": {
+    "locale": "es-HN",
+    "voice": "es-HN-KarlaNeural",
+    "label": "es-HN"
+  },
+  "es-MX": {
+    "locale": "es-MX",
+    "voice": "es-MX-DaliaNeural",
+    "label": "es-MX"
+  },
+  "es-NI": {
+    "locale": "es-NI",
+    "voice": "es-NI-YolandaNeural",
+    "label": "es-NI"
+  },
+  "es-PA": {
+    "locale": "es-PA",
+    "voice": "es-PA-MargaritaNeural",
+    "label": "es-PA"
+  },
+  "es-PE": {
+    "locale": "es-PE",
+    "voice": "es-PE-CamilaNeural",
+    "label": "es-PE"
+  },
+  "es-PR": {
+    "locale": "es-PR",
+    "voice": "es-PR-KarinaNeural",
+    "label": "es-PR"
+  },
+  "es-PY": {
+    "locale": "es-PY",
+    "voice": "es-PY-TaniaNeural",
+    "label": "es-PY"
+  },
+  "es-SV": {
+    "locale": "es-SV",
+    "voice": "es-SV-LorenaNeural",
+    "label": "es-SV"
+  },
+  "es-US": {
+    "locale": "es-US",
+    "voice": "es-US-PalomaNeural",
+    "label": "es-US"
+  },
+  "es-UY": {
+    "locale": "es-UY",
+    "voice": "es-UY-ValentinaNeural",
+    "label": "es-UY"
+  },
+  "es-VE": {
+    "locale": "es-VE",
+    "voice": "es-VE-PaolaNeural",
+    "label": "es-VE"
+  },
+  "et-EE": {
+    "locale": "et-EE",
+    "voice": "et-EE-AnuNeural",
+    "label": "et-EE"
+  },
+  "fa-IR": {
+    "locale": "fa-IR",
+    "voice": "fa-IR-DilaraNeural",
+    "label": "fa-IR"
+  },
+  "fi-FI": {
+    "locale": "fi-FI",
+    "voice": "fi-FI-NooraNeural",
+    "label": "fi-FI"
+  },
+  "fil-PH": {
+    "locale": "fil-PH",
+    "voice": "fil-PH-BlessicaNeural",
+    "label": "fil-PH"
+  },
+  "fr-BE": {
+    "locale": "fr-BE",
+    "voice": "fr-BE-CharlineNeural",
+    "label": "fr-BE"
+  },
+  "fr-CA": {
+    "locale": "fr-CA",
+    "voice": "fr-CA-SylvieNeural",
+    "label": "fr-CA"
+  },
+  "fr-CH": {
+    "locale": "fr-CH",
+    "voice": "fr-CH-ArianeNeural",
+    "label": "fr-CH"
+  },
+  "fr-FR": {
+    "locale": "fr-FR",
+    "voice": "fr-FR-DeniseNeural",
+    "label": "fr-FR"
+  },
+  "ga-IE": {
+    "locale": "ga-IE",
+    "voice": "ga-IE-OrlaNeural",
+    "label": "ga-IE"
+  },
+  "gl-ES": {
+    "locale": "gl-ES",
+    "voice": "gl-ES-SabelaNeural",
+    "label": "gl-ES"
+  },
+  "gu-IN": {
+    "locale": "gu-IN",
+    "voice": "gu-IN-DhwaniNeural",
+    "label": "gu-IN"
+  },
+  "he-IL": {
+    "locale": "he-IL",
+    "voice": "he-IL-HilaNeural",
+    "label": "he-IL"
+  },
+  "hi-IN": {
+    "locale": "hi-IN",
+    "voice": "hi-IN-SwaraNeural",
+    "label": "hi-IN"
+  },
+  "hr-HR": {
+    "locale": "hr-HR",
+    "voice": "hr-HR-GabrijelaNeural",
+    "label": "hr-HR"
+  },
+  "hu-HU": {
+    "locale": "hu-HU",
+    "voice": "hu-HU-NoemiNeural",
+    "label": "hu-HU"
+  },
+  "id-ID": {
+    "locale": "id-ID",
+    "voice": "id-ID-GadisNeural",
+    "label": "id-ID"
+  },
+  "is-IS": {
+    "locale": "is-IS",
+    "voice": "is-IS-GudrunNeural",
+    "label": "is-IS"
+  },
+  "it-IT": {
+    "locale": "it-IT",
+    "voice": "it-IT-ElsaNeural",
+    "label": "it-IT"
+  },
+  "iu-Cans-CA": {
+    "locale": "iu-Cans-CA",
+    "voice": "iu-Cans-CA-SiqiniqNeural",
+    "label": "iu-Cans-CA"
+  },
+  "iu-Latn-CA": {
+    "locale": "iu-Latn-CA",
+    "voice": "iu-Latn-CA-SiqiniqNeural",
+    "label": "iu-Latn-CA"
+  },
+  "ja-JP": {
+    "locale": "ja-JP",
+    "voice": "ja-JP-NanamiNeural",
+    "label": "ja-JP"
+  },
+  "jv-ID": {
+    "locale": "jv-ID",
+    "voice": "jv-ID-SitiNeural",
+    "label": "jv-ID"
+  },
+  "ka-GE": {
+    "locale": "ka-GE",
+    "voice": "ka-GE-EkaNeural",
+    "label": "ka-GE"
+  },
+  "kk-KZ": {
+    "locale": "kk-KZ",
+    "voice": "kk-KZ-AigulNeural",
+    "label": "kk-KZ"
+  },
+  "km-KH": {
+    "locale": "km-KH",
+    "voice": "km-KH-SreymomNeural",
+    "label": "km-KH"
+  },
+  "kn-IN": {
+    "locale": "kn-IN",
+    "voice": "kn-IN-SapnaNeural",
+    "label": "kn-IN"
+  },
+  "ko-KR": {
+    "locale": "ko-KR",
+    "voice": "ko-KR-SunHiNeural",
+    "label": "ko-KR"
+  },
+  "lo-LA": {
+    "locale": "lo-LA",
+    "voice": "lo-LA-KeomanyNeural",
+    "label": "lo-LA"
+  },
+  "lt-LT": {
+    "locale": "lt-LT",
+    "voice": "lt-LT-OnaNeural",
+    "label": "lt-LT"
+  },
+  "lv-LV": {
+    "locale": "lv-LV",
+    "voice": "lv-LV-EveritaNeural",
+    "label": "lv-LV"
+  },
+  "mk-MK": {
+    "locale": "mk-MK",
+    "voice": "mk-MK-MarijaNeural",
+    "label": "mk-MK"
+  },
+  "ml-IN": {
+    "locale": "ml-IN",
+    "voice": "ml-IN-SobhanaNeural",
+    "label": "ml-IN"
+  },
+  "mn-MN": {
+    "locale": "mn-MN",
+    "voice": "mn-MN-YesuiNeural",
+    "label": "mn-MN"
+  },
+  "mr-IN": {
+    "locale": "mr-IN",
+    "voice": "mr-IN-AarohiNeural",
+    "label": "mr-IN"
+  },
+  "ms-MY": {
+    "locale": "ms-MY",
+    "voice": "ms-MY-YasminNeural",
+    "label": "ms-MY"
+  },
+  "mt-MT": {
+    "locale": "mt-MT",
+    "voice": "mt-MT-GraceNeural",
+    "label": "mt-MT"
+  },
+  "my-MM": {
+    "locale": "my-MM",
+    "voice": "my-MM-NilarNeural",
+    "label": "my-MM"
+  },
+  "nb-NO": {
+    "locale": "nb-NO",
+    "voice": "nb-NO-PernilleNeural",
+    "label": "nb-NO"
+  },
+  "ne-NP": {
+    "locale": "ne-NP",
+    "voice": "ne-NP-HemkalaNeural",
+    "label": "ne-NP"
+  },
+  "nl-BE": {
+    "locale": "nl-BE",
+    "voice": "nl-BE-DenaNeural",
+    "label": "nl-BE"
+  },
+  "nl-NL": {
+    "locale": "nl-NL",
+    "voice": "nl-NL-ColetteNeural",
+    "label": "nl-NL"
+  },
+  "pl-PL": {
+    "locale": "pl-PL",
+    "voice": "pl-PL-ZofiaNeural",
+    "label": "pl-PL"
+  },
+  "ps-AF": {
+    "locale": "ps-AF",
+    "voice": "ps-AF-LatifaNeural",
+    "label": "ps-AF"
+  },
+  "pt-BR": {
+    "locale": "pt-BR",
+    "voice": "pt-BR-FranciscaNeural",
+    "label": "pt-BR"
+  },
+  "pt-PT": {
+    "locale": "pt-PT",
+    "voice": "pt-PT-RaquelNeural",
+    "label": "pt-PT"
+  },
+  "ro-RO": {
+    "locale": "ro-RO",
+    "voice": "ro-RO-AlinaNeural",
+    "label": "ro-RO"
+  },
+  "ru-RU": {
+    "locale": "ru-RU",
+    "voice": "ru-RU-SvetlanaNeural",
+    "label": "ru-RU"
+  },
+  "si-LK": {
+    "locale": "si-LK",
+    "voice": "si-LK-ThiliniNeural",
+    "label": "si-LK"
+  },
+  "sk-SK": {
+    "locale": "sk-SK",
+    "voice": "sk-SK-ViktoriaNeural",
+    "label": "sk-SK"
+  },
+  "sl-SI": {
+    "locale": "sl-SI",
+    "voice": "sl-SI-PetraNeural",
+    "label": "sl-SI"
+  },
+  "so-SO": {
+    "locale": "so-SO",
+    "voice": "so-SO-UbaxNeural",
+    "label": "so-SO"
+  },
+  "sq-AL": {
+    "locale": "sq-AL",
+    "voice": "sq-AL-AnilaNeural",
+    "label": "sq-AL"
+  },
+  "sr-RS": {
+    "locale": "sr-RS",
+    "voice": "sr-RS-SophieNeural",
+    "label": "sr-RS"
+  },
+  "su-ID": {
+    "locale": "su-ID",
+    "voice": "su-ID-TutiNeural",
+    "label": "su-ID"
+  },
+  "sv-SE": {
+    "locale": "sv-SE",
+    "voice": "sv-SE-SofieNeural",
+    "label": "sv-SE"
+  },
+  "sw-KE": {
+    "locale": "sw-KE",
+    "voice": "sw-KE-ZuriNeural",
+    "label": "sw-KE"
+  },
+  "sw-TZ": {
+    "locale": "sw-TZ",
+    "voice": "sw-TZ-RehemaNeural",
+    "label": "sw-TZ"
+  },
+  "ta-IN": {
+    "locale": "ta-IN",
+    "voice": "ta-IN-PallaviNeural",
+    "label": "ta-IN"
+  },
+  "ta-LK": {
+    "locale": "ta-LK",
+    "voice": "ta-LK-SaranyaNeural",
+    "label": "ta-LK"
+  },
+  "ta-MY": {
+    "locale": "ta-MY",
+    "voice": "ta-MY-KaniNeural",
+    "label": "ta-MY"
+  },
+  "ta-SG": {
+    "locale": "ta-SG",
+    "voice": "ta-SG-VenbaNeural",
+    "label": "ta-SG"
+  },
+  "te-IN": {
+    "locale": "te-IN",
+    "voice": "te-IN-ShrutiNeural",
+    "label": "te-IN"
+  },
+  "th-TH": {
+    "locale": "th-TH",
+    "voice": "th-TH-PremwadeeNeural",
+    "label": "th-TH"
+  },
+  "tr-TR": {
+    "locale": "tr-TR",
+    "voice": "tr-TR-EmelNeural",
+    "label": "tr-TR"
+  },
+  "uk-UA": {
+    "locale": "uk-UA",
+    "voice": "uk-UA-PolinaNeural",
+    "label": "uk-UA"
+  },
+  "ur-IN": {
+    "locale": "ur-IN",
+    "voice": "ur-IN-GulNeural",
+    "label": "ur-IN"
+  },
+  "ur-PK": {
+    "locale": "ur-PK",
+    "voice": "ur-PK-UzmaNeural",
+    "label": "ur-PK"
+  },
+  "uz-UZ": {
+    "locale": "uz-UZ",
+    "voice": "uz-UZ-MadinaNeural",
+    "label": "uz-UZ"
+  },
+  "vi-VN": {
+    "locale": "vi-VN",
+    "voice": "vi-VN-HoaiMyNeural",
+    "label": "vi-VN"
+  },
+  "zh-CN": {
+    "locale": "zh-CN",
+    "voice": "zh-CN-XiaoxiaoNeural",
+    "label": "zh-CN"
+  },
+  "zh-CN-liaoning": {
+    "locale": "zh-CN-liaoning",
+    "voice": "zh-CN-liaoning-XiaobeiNeural",
+    "label": "zh-CN-liaoning"
+  },
+  "zh-CN-shaanxi": {
+    "locale": "zh-CN-shaanxi",
+    "voice": "zh-CN-shaanxi-XiaoniNeural",
+    "label": "zh-CN-shaanxi"
+  },
+  "zh-HK": {
+    "locale": "zh-HK",
+    "voice": "zh-HK-HiuGaaiNeural",
+    "label": "zh-HK"
+  },
+  "zh-TW": {
+    "locale": "zh-TW",
+    "voice": "zh-TW-HsiaoChenNeural",
+    "label": "zh-TW"
+  },
+  "zu-ZA": {
+    "locale": "zu-ZA",
+    "voice": "zu-ZA-ThandoNeural",
+    "label": "zu-ZA"
+  }
+}

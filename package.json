@@ -1,0 +1,19 @@
+{
+  "name": "lia-local-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node check-intelligence.mjs && node check-delivery.mjs && node check-streaming.mjs && node check-voice-worker.mjs && node check-companion.mjs",
+    "test:browser": "node check-chat-upgrade.mjs && node check-live.mjs",
+    "desktop": "electron desktop/main.cjs"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "playwright": "^1.63.0"
+  },
+  "dependencies": {
+    "lucide": "^1.42.0"
+  }
+}
