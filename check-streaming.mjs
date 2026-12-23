@@ -21,7 +21,7 @@ let imageSeen = false;
 let observationSeen = false;
 const mock = http.createServer(async (req, res) => {
   let raw = ''; for await (const chunk of req) raw += chunk;
-  const request = JSON.parse(raw);
+  const request = raw ? JSON.parse(raw) : {};   // GET /api/tags (vision model lookup) has no body
   if (!request.messages?.length) { res.writeHead(404); res.end('{"error":"not supported by mock"}'); return; }
   if (request.model === 'moondream') {
     imageSeen = request.messages[0].images?.[0]?.startsWith('/9j/');
