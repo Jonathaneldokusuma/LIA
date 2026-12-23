@@ -7,14 +7,29 @@ export function validateImage(image) {
   return image;
 }
 
+// Best installed vision model: real vision-language models read text and HUDs far better than moondream.
+const BETTER = [/^qwen2\.5vl/, /^qwen3-vl/, /^gemma3(?!.*:1b)/, /^minicpm-v/, /^llava/];
+let picked = {at:0, name:null};
+async function visionModel(endpoint) {
+  if (process.env.LIA_VISION_MODEL) return process.env.LIA_VISION_MODEL;
+  if (Date.now() - picked.at < 60000 && picked.name) return picked.name;
+  try {
+    const names = ((await (await fetch(endpoint.replace(/\/api\/chat$/, '/api/tags'), {signal:AbortSignal.timeout(2000)})).json()).models || []).map(m => m.name);
+    picked = {at:Date.now(), name:BETTER.map(p => names.find(n => p.test(n))).find(Boolean) || 'moondream'};
+  } catch { picked = {at:Date.now(), name:'moondream'}; }
+  return picked.name;
+}
+
 export async function describeImage(image, question, signal, {maxWords = 400, keepAlive = '5m'} = {}) {
   const endpoint = process.env.LIA_OLLAMA_URL || 'http://127.0.0.1:11434/api/chat';
+  const model = await visionModel(endpoint);
   const response = await fetch(endpoint, {
     method:'POST', headers:{'content-type':'application/json'},
     signal:AbortSignal.any([signal, AbortSignal.timeout(120000)]),
-    body:JSON.stringify({model:process.env.LIA_VISION_MODEL || 'moondream', stream:false,
+    body:JSON.stringify({model, stream:false,
       messages:[{role:'user', content:`Describe this image in detail, including visible text and details relevant to this question: ${question.slice(0, 2000)}`, images:[image]}],
-      options:{num_predict:maxWords}, keep_alive:keepAlive})
+      // Same num_ctx as chat/watch, so a model that's already loaded isn't reloaded.
+      options:{num_predict:maxWords, num_ctx:Number(process.env.LIA_NUM_CTX || 4096)}, keep_alive:keepAlive})
   });
   const data = await response.json();
   if (!response.ok) throw new Error(`Vision unavailable: ${data.error || response.status}. Install the vision model with ollama pull moondream.`);

@@ -72,7 +72,8 @@ async function loadHistory() { try { const response = await fetch('/api/history'
 async function sendMessage(text) {
   const typedValue = text.trim();
   const attached = pendingAttachment;
-  const image = window.liaLive?.image;
+  // "What's on my screen?" → she takes a fresh look herself instead of guessing.
+  const image = window.liaLive?.image || (!chatPending && typeof window.liaScreenFor === 'function' ? await window.liaScreenFor(typedValue) : undefined);
   const value = [typedValue || (image ? 'What can you see in this image?' : ''), attached ? `Attached text document: ${attached.name}\n<document>\n${attached.content}\n</document>` : ''].filter(Boolean).join('\n\n');
   if (!value || chatPending) return;
   if (value.length > 12000) { $('#moodText').textContent = 'Message plus file must fit within 12,000 characters'; return; }

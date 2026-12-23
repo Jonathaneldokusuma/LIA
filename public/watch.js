@@ -112,5 +112,28 @@
     if (ambient) stop();
     start();
   });
+  // ---- one-off look when you ask about your screen in chat ----
+  const ASKS_SCREEN = /\b(screen|monitor|desktop|layar)\b|what (do|can) you see|what am i (doing|looking at|playing)|look at (this|my|it)|apa yang (kamu |km )?(lihat|liat)|(lihat|liat) (layar|ini|deh)|lagi (main|ngapain)/i;
+  function frame(source, max = 1024) {
+    const w = source.videoWidth, h = source.videoHeight;
+    if (!w || !h) return undefined;
+    const s = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+  }
+  window.liaScreenFor = async text => {
+    if (!text || !ASKS_SCREEN.test(text)) return undefined;
+    if (video) return frame(video);                       // already watching or glancing: use that picture
+    let shot;
+    try {
+      shot = await navigator.mediaDevices.getDisplayMedia({video:true, audio:false});   // Lia app: no picker
+      const v = document.createElement('video'); v.muted = true; v.srcObject = shot; await v.play();
+      if (v.requestVideoFrameCallback) await new Promise(r => v.requestVideoFrameCallback(r));
+      return frame(v);
+    } catch { return undefined; }                          // you cancelled the picker: answer without it
+    finally { shot?.getTracks().forEach(t => t.stop()); }
+  };
+
   window.liaWatch = {start, stop, get active() { return !!stream; }, get ambient() { return ambient; }};
 })();
