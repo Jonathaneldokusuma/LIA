@@ -1,7 +1,7 @@
 // Lia as a desktop app: a normal app window with the full Lia UI (no browser needed),
 // plus an optional transparent always-on-top overlay that shows only Lia on your desktop.
 // Start with --overlay to open straight into the overlay.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, session, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, session, globalShortcut, desktopCapturer } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -127,6 +127,14 @@ app.whenReady().then(async () => {
   // Microphone for local Whisper speech input; only for Lia's own local page.
   session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) =>
     done(['media', 'notifications'].includes(permission) && (details.requestingUrl || '').startsWith(BASE)));
+  // "Watch me play": share the game window with Lia's page (read-only; she never controls it).
+  // Picks the Roblox window if one is open, otherwise the whole primary screen.
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!(request.securityOrigin || request.frame?.url || '').startsWith(BASE)) return callback({});
+    const sources = await desktopCapturer.getSources({types:['window', 'screen']});
+    const game = sources.find(s => /roblox/i.test(s.name) && !/studio/i.test(s.name)) || sources.find(s => /roblox|osu/i.test(s.name));
+    callback({video: game || sources.find(s => s.id.startsWith('screen')) || sources[0]});
+  });
   tray = new Tray(icon(16));
   tray.setToolTip('Lia');
   tray.on('click', showApp);
