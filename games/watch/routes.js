@@ -23,7 +23,8 @@ async function visionModel() {
 async function ollamaChat(name, messages, seconds) {
   const response = await fetch(OLLAMA + '/api/chat', {method:'POST', headers:{'content-type':'application/json'},
     signal:AbortSignal.timeout(seconds * 1000),
-    body:JSON.stringify({model:name, messages, stream:false, keep_alive:'30m', options:{temperature:0.8, num_predict:110, num_ctx:2048}})});
+    body:JSON.stringify({model:name, messages, stream:false, keep_alive:'30m', // Same num_ctx as normal chat: any different load option makes Ollama reload the whole model.
+    options:{temperature:0.8, num_predict:90, num_ctx:Number(process.env.LIA_NUM_CTX || 4096)}})});
   const data = await response.json();
   if (!response.ok) throw new Error(`Vision unavailable: ${data.error || response.status}`);
   return data.message?.content?.trim() || '';
@@ -59,13 +60,14 @@ Be lively and specific: hype kills and round wins, tease deaths and misses kindl
 Don't repeat or paraphrase your recent lines. If nothing new or interesting is visible, reply with exactly: SKIP
 No emojis, no stage directions, no quotation marks.`;
     const eyes = await visionModel();
+    lighten(eyes || 'moondream:latest');
     let line;
     if (eyes) {
       // One step: a real vision-language model looks and talks at once (faster, reads HUD text better).
       const answer = await ollamaChat(eyes, [
         {role:'system', content:role},
         {role:'user', content:`This is their screen right now. First line: a short factual note of what you see (HUD, kill feed, round, money, enemies). Second line: your one sentence in ${languageName}, or SKIP.\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}`, images:[image]}
-      ], 90);
+      ], 180);   // first load of the model can take a while on a busy PC
       const [note, ...rest] = answer.split('\n').map(s => s.trim()).filter(Boolean);
       latest = {text:note || answer, at:Date.now(), game};
       line = rest.join(' ') || note || '';
@@ -79,7 +81,7 @@ No emojis, no stage directions, no quotation marks.`;
         {role:'user', content:`What you see on their screen now:\n${seen}\n\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}\n${changed ? '' : 'The screen looks the same as last time.\n'}Your one sentence in ${languageName}, or SKIP:`}
       ], {temperature:0.9, num_predict:60});
     }
-    const text = line.trim().replace(/^(line\s*2|second line)\s*:\s*/i, '').replace(/^["']|["']$/g, '');
+    const text = line.trim().replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').trim().replace(/^(line\s*2|second line)\s*:\s*/i, '').replace(/^["']|["']$/g, '');
     res.writeHead(200, {'content-type':'application/json'});
     res.end(JSON.stringify({text:/^skip\b/i.test(text) || !text ? '' : text}));
   } catch (error) {
@@ -87,6 +89,25 @@ No emojis, no stage directions, no quotation marks.`;
     res.end(JSON.stringify({error:error.message}));
   }
   return true;
+}
+
+// While she watches, Lia keeps ONE model in memory and stays out of the game's way.
+export function watchingNow() { return Date.now() - latest.at < 45000; }
+export async function watchChatModel() { return watchingNow() ? visionModel() : null; }
+
+let lightened = 0;
+async function lighten(keep) {
+  if (Date.now() - lightened < 60000) return;
+  lightened = Date.now();
+  try {
+    // Unload every other model (chat, embeddings, moondream) so Roblox gets the RAM and VRAM.
+    const running = ((await (await fetch(OLLAMA + '/api/ps', {signal:AbortSignal.timeout(2000)})).json()).models || []).map(m => m.name);
+    await Promise.all(running.filter(n => n !== keep).map(n => fetch(OLLAMA + '/api/generate', {method:'POST',
+      headers:{'content-type':'application/json'}, body:JSON.stringify({model:n, keep_alive:0})}).catch(() => {})));
+  } catch {}
+  // Let the game win CPU fights: Ollama and the voice workers run below normal priority.
+  const { exec } = await import('node:child_process');
+  exec('powershell -NoProfile -Command "Get-Process ollama*,python -ErrorAction SilentlyContinue | ForEach-Object { try { $_.PriorityClass = \'BelowNormal\' } catch {} }"', {windowsHide:true});
 }
 
 // Lets normal chat know what she last saw ("did you see that clutch?").

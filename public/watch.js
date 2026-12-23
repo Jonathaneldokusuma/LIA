@@ -9,8 +9,23 @@
   button.title = 'Share your game window; Lia watches and reacts. She never controls the game.';
   anchor.after(button);
 
-  const GAP_MS = 1500;              // look again soon after each comment (no fixed slow timer)
-  let stream = null, video = null, timer = null, busy = false, startedLive = false;
+  const GAP_MS = 4000;              // pause between looks, so the game keeps most of the PC
+  const thumb = document.createElement('canvas'); thumb.width = 32; thumb.height = 18;
+  let lastThumb = null, sameCount = 0;
+  // Cheap check before asking the AI anything: has the picture actually changed?
+  function changed() {
+    const ctx = thumb.getContext('2d', {willReadFrequently:true});
+    ctx.drawImage(video, 0, 0, 32, 18);
+    const now = ctx.getImageData(0, 0, 32, 18).data;
+    const previous = lastThumb;
+    let diff = 0;
+    if (previous) for (let i = 0; i < now.length; i += 4) diff += Math.abs(now[i] - previous[i]) + Math.abs(now[i + 1] - previous[i + 1]);
+    lastThumb = now;
+    const moved = !previous || diff / (32 * 18) > 18;
+    sameCount = moved ? 0 : sameCount + 1;
+    return moved || sameCount >= 4;   // still look now and then, even on a quiet screen
+  }
+  let stream = null, video = null, timer = null, busy = false, startedLive = false, failures = 0;
   const recent = [];
   const canvas = document.createElement('canvas');
 
@@ -27,7 +42,7 @@
     // While you're talking to her (or she's answering you), hold the commentary.
     if (busy || !video) return;
     if (typeof chatPending !== 'undefined' && chatPending) { clearTimeout(timer); timer = setTimeout(look, GAP_MS); return; }
-    const image = grab();
+    const image = video.videoWidth && changed() ? grab() : null;
     if (!image) { clearTimeout(timer); timer = setTimeout(look, GAP_MS); return; }
     busy = true;
     try {
@@ -37,6 +52,7 @@
         body:JSON.stringify({image, language, recent, game})});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Lia could not look at the screen.');
+      failures = 0;
       if (!data.text) return;
       recent.push(data.text); if (recent.length > 6) recent.shift();
       addMessage('lia', data.text);
@@ -48,9 +64,16 @@
         finally { setTimeout(() => window.liaLive?.commentaryDone(data.text), 800); }   // room for the echo tail
       }
     } catch (error) {
-      stop();
-      addMessage('lia', error.message.includes('moondream') || error.message.includes('Vision')
-        ? 'I need my eyes for that: run "ollama pull moondream" and try again.' : error.message);
+      // A slow or failed look (model still loading, PC busy) is not fatal: try again a bit later.
+      failures = (failures || 0) + 1;
+      console.warn('Watch', error.message);
+      if (failures === 1) addMessage('lia', 'Give me a second, my eyes are still loading...');
+      if (failures >= 5) {
+        stop();
+        addMessage('lia', /model|not found|pull/i.test(error.message)
+          ? 'I need my eyes for that: run "ollama pull qwen2.5vl:3b" (or moondream) and try again.' : 'I keep losing the picture, so I stopped watching. ' + error.message);
+      }
+      return;
     } finally {
       busy = false;
       if (stream) { clearTimeout(timer); timer = setTimeout(look, GAP_MS); }
@@ -59,7 +82,7 @@
 
   async function start() {
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({video:{frameRate:5}, audio:false});
+      stream = await navigator.mediaDevices.getDisplayMedia({video:{frameRate:2}, audio:false});   // she only needs a still now and then
     } catch { return; }   // user cancelled the picker
     video = document.createElement('video');
     video.muted = true; video.srcObject = stream; await video.play();

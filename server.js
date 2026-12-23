@@ -14,7 +14,7 @@ import { gameRoute, operatorContext, arknightsContext } from './games/arknights/
 import { Memory, suggestMemories } from './memory.js';
 import { Self } from './self.js';
 import { osuRoute, osuContext } from './games/osu/routes.js';
-import { watchRoute, watchContext } from './games/watch/routes.js';
+import { watchRoute, watchContext, watchChatModel } from './games/watch/routes.js';
 import { clockContext, wantsTools, runTools } from './tools.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -134,15 +134,18 @@ const server = http.createServer(async (req, res) => {
       let input, messages;
       try { input = JSON.parse(raw || '{}'); messages = validateMessages(input.messages); input.image = validateImage(input.image); }
       catch (error) { return send(res, 400, JSON.stringify({error: error.message})); }
-      const { model: selectedModel, language = 'auto', memories = [], stream = false, deep = false, webSearch = false } = input;
-      if (selectedModel != null && (typeof selectedModel !== 'string' || selectedModel.length > 200)) return send(res, 400, JSON.stringify({error: 'Invalid model name'}));
+      const { model: pickedModel, language = 'auto', memories = [], stream = false, deep = false, webSearch = false } = input;
+      if (pickedModel != null && (typeof pickedModel !== 'string' || pickedModel.length > 200)) return send(res, 400, JSON.stringify({error: 'Invalid model name'}));
+      // Watching a game: answer with the vision model that's already loaded, so the game keeps the memory.
+      const watchModel = await watchChatModel();
+      const selectedModel = watchModel || pickedModel;
       const history = await readLog();
       const summary = await memory.summary();
       // Semantic recall: score saved memories and older turns by meaning (falls back to keywords).
       const memoryTexts = (Array.isArray(memories) ? memories : []).filter(m => typeof m?.text === 'string').map(m => m.text.slice(0, 500));
       const pairs = [];
       for (let i = 0; i < history.length; i++) if (history[i].role === 'user' && typeof history[i].content === 'string') pairs.push(history[i].content + (history[i + 1]?.role === 'assistant' ? ' ' + history[i + 1].content : ''));
-      const relevance = await memory.relevance(messages.at(-1).content, [...memoryTexts, ...pairs]).catch(() => undefined);
+      const relevance = watchModel ? undefined : await memory.relevance(messages.at(-1).content, [...memoryTexts, ...pairs]).catch(() => undefined);
       // Turns already covered by the rolling summary are only recalled when strongly relevant.
       const recalled = buildContext(messages, history, memories, 12000, {relevance, summary:summary.text});
       const selfNotes = await self.context().catch(() => '');
@@ -190,13 +193,15 @@ const server = http.createServer(async (req, res) => {
       const lastUser = [...messages].reverse().find((message) => message.role === 'user');
       await updateLog(log => [...log, ...(lastUser ? [{role:'user', content:lastUser.content.slice(0, 12000), date:new Date().toISOString()}] : []), {role:'assistant', content:answer, date:new Date().toISOString()}]);
       res.off('close', disconnected);
-      if (selectedModel && selectedModel !== model && !process.env.LIA_MODEL) {
+      if (!watchModel && selectedModel && selectedModel !== model && !process.env.LIA_MODEL) {
         model = selectedModel;   // the user's pick becomes the default for osu! comments and background work
         writeFile(path.join(root, 'data', 'model-config.json'), JSON.stringify({preferred:model})).catch(() => {});
       }
       const result = { ...delivery, recalled:recalled.recalled, local:true, model:selectedModel || model, events:pendingEvents };
-      readLog().then(log => memory.summarize(log, selectedModel || model)).catch(() => {});
-      self.reflect(selectedModel || model, latestUser, answer).catch(() => {});
+      if (!watchModel) {   // background memory work waits until the game is over
+        readLog().then(log => memory.summarize(log, selectedModel || model)).catch(() => {});
+        self.reflect(selectedModel || model, latestUser, answer).catch(() => {});
+      }
       if (stream) { emit({type:'done', ...result}); return res.end(); }
       return send(res, 200, JSON.stringify(result));
     }
@@ -242,7 +247,7 @@ const server = http.createServer(async (req, res) => {
       for await (const chunk of req) { raw += chunk; if (raw.length > 60000) return send(res, 413, '{"error":"Too large"}'); }
       const { user = '', assistant = '', existing = [], model: chosen } = JSON.parse(raw || '{}');
       if (typeof user !== 'string' || typeof assistant !== 'string' || !Array.isArray(existing)) return send(res, 400, '{"error":"Invalid input"}');
-      const facts = await suggestMemories(typeof chosen === 'string' && chosen.length < 200 ? chosen : model, user, assistant, existing.filter(e => typeof e === 'string')).catch(() => []);
+      const facts = (await watchChatModel()) ? [] : await suggestMemories(typeof chosen === 'string' && chosen.length < 200 ? chosen : model, user, assistant, existing.filter(e => typeof e === 'string')).catch(() => []);
       return send(res, 200, JSON.stringify({facts}));
     }
     if (req.method === 'GET' && req.url === '/api/self') return send(res, 200, JSON.stringify(await self.load()));
