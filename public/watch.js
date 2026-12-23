@@ -9,24 +9,26 @@
   button.title = 'Share your game window; Lia watches and reacts. She never controls the game.';
   anchor.after(button);
 
-  const EVERY_MS = 9000;            // one look every ~9 s (vision + reply take a few seconds on this PC)
-  let stream = null, video = null, timer = null, busy = false;
+  const GAP_MS = 1500;              // look again soon after each comment (no fixed slow timer)
+  let stream = null, video = null, timer = null, busy = false, startedLive = false;
   const recent = [];
   const canvas = document.createElement('canvas');
 
   function grab() {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return null;
-    const scale = Math.min(1, 768 / w);
+    const scale = Math.min(1, 640 / w);     // vision models shrink it anyway; smaller = faster upload
     canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/jpeg', 0.72).split(',')[1];
   }
 
   async function look() {
-    if (busy || !video || (typeof chatPending !== 'undefined' && chatPending)) return;
+    // While you're talking to her (or she's answering you), hold the commentary.
+    if (busy || !video) return;
+    if (typeof chatPending !== 'undefined' && chatPending) { clearTimeout(timer); timer = setTimeout(look, GAP_MS); return; }
     const image = grab();
-    if (!image) return;
+    if (!image) { clearTimeout(timer); timer = setTimeout(look, GAP_MS); return; }
     busy = true;
     try {
       const language = typeof replyLanguage !== 'undefined' && replyLanguage !== 'auto' ? replyLanguage : ((typeof replyDelivery !== 'undefined' && replyDelivery?.language) || 'auto');
@@ -46,7 +48,10 @@
       stop();
       addMessage('lia', error.message.includes('moondream') || error.message.includes('Vision')
         ? 'I need my eyes for that: run "ollama pull moondream" and try again.' : error.message);
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      if (stream) { clearTimeout(timer); timer = setTimeout(look, GAP_MS); }
+    }
   }
 
   async function start() {
@@ -57,13 +62,17 @@
     video.muted = true; video.srcObject = stream; await video.play();
     stream.getVideoTracks()[0].addEventListener('ended', stop);
     button.textContent = 'Stop watching'; button.classList.add('active');
-    addMessage('lia', "Okay, I'm watching. Show me what you've got.");
-    setTimeout(look, 2500);
-    timer = setInterval(look, EVERY_MS);
+    addMessage('lia', "Okay, I'm watching. Talk to me any time.");
+    // Live voice: just speak while you play; she hears you through local Whisper and can interrupt-free reply.
+    const live = document.getElementById('liveToggle');
+    if (live && window.liaLive && !window.liaLive.active) { live.click(); startedLive = true; }
+    timer = setTimeout(look, 1500);
   }
 
   function stop() {
-    clearInterval(timer); timer = null;
+    clearTimeout(timer); timer = null;
+    if (startedLive && window.liaLive?.active) document.getElementById('liveToggle')?.click();
+    startedLive = false;
     stream?.getTracks().forEach(t => t.stop()); stream = null; video = null;
     button.textContent = 'Watch me play'; button.classList.remove('active');
   }

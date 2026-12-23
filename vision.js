@@ -7,14 +7,14 @@ export function validateImage(image) {
   return image;
 }
 
-export async function describeImage(image, question, signal) {
+export async function describeImage(image, question, signal, {maxWords = 400, keepAlive = '5m'} = {}) {
   const endpoint = process.env.LIA_OLLAMA_URL || 'http://127.0.0.1:11434/api/chat';
   const response = await fetch(endpoint, {
     method:'POST', headers:{'content-type':'application/json'},
     signal:AbortSignal.any([signal, AbortSignal.timeout(120000)]),
     body:JSON.stringify({model:process.env.LIA_VISION_MODEL || 'moondream', stream:false,
       messages:[{role:'user', content:`Describe this image in detail, including visible text and details relevant to this question: ${question.slice(0, 2000)}`, images:[image]}],
-      options:{num_predict:400}, keep_alive:'5m'})
+      options:{num_predict:maxWords}, keep_alive:keepAlive})
   });
   const data = await response.json();
   if (!response.ok) throw new Error(`Vision unavailable: ${data.error || response.status}. Install the vision model with ollama pull moondream.`);

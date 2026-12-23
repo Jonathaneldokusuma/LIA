@@ -5,6 +5,29 @@ import { describeImage, validateImage } from '../../vision.js';
 import { complete } from '../../memory.js';
 
 let latest = {text:'', at:0, game:''};
+const OLLAMA = (process.env.LIA_OLLAMA_URL || 'http://127.0.0.1:11434/api/chat').replace(/\/api\/chat$/, '');
+// Vision-language models that can look and comment in one step, best first.
+const SMART_EYES = [/^qwen2\.5vl/, /^qwen3-vl/, /^gemma3(?!.*:1b)/, /^minicpm-v/, /^llava-phi3/, /^llava/];
+let eyesCache = {at:0, name:null};
+
+async function visionModel() {
+  if (process.env.LIA_WATCH_MODEL) return process.env.LIA_WATCH_MODEL;
+  if (Date.now() - eyesCache.at < 60000) return eyesCache.name;
+  try {
+    const names = ((await (await fetch(OLLAMA + '/api/tags', {signal:AbortSignal.timeout(2000)})).json()).models || []).map(m => m.name);
+    eyesCache = {at:Date.now(), name:SMART_EYES.map(p => names.find(n => p.test(n))).find(Boolean) || null};
+  } catch { eyesCache = {at:Date.now(), name:null}; }
+  return eyesCache.name;
+}
+
+async function ollamaChat(name, messages, seconds) {
+  const response = await fetch(OLLAMA + '/api/chat', {method:'POST', headers:{'content-type':'application/json'},
+    signal:AbortSignal.timeout(seconds * 1000),
+    body:JSON.stringify({model:name, messages, stream:false, keep_alive:'30m', options:{temperature:0.8, num_predict:110, num_ctx:2048}})});
+  const data = await response.json();
+  if (!response.ok) throw new Error(`Vision unavailable: ${data.error || response.status}`);
+  return data.message?.content?.trim() || '';
+}
 
 const LOOK = `This is a screenshot of a video game the user is playing right now (often a Roblox first-person shooter).
 Describe briefly and factually: is the player alive, dead/spectating, in a menu, buy screen or scoreboard?
@@ -28,20 +51,35 @@ export async function watchRoute(req, res, {model, persona}) {
     let languageName = 'the language the user usually speaks';
     try { if (code) languageName = new Intl.DisplayNames(['en'], {type:'language'}).of(code); } catch {}
 
-    const seen = await describeImage(image, LOOK, AbortSignal.timeout(90000));
-    const changed = seen !== latest.text;
-    latest = {text:seen, at:Date.now(), game};
-    const line = await complete(model, [
-      {role:'system', content:`${persona}
+    const role = `${persona}
 
 Right now the USER is playing ${game} and you, Lia, are watching their screen like a stream co-host sitting next to them. You do not control the game.
 React to what is happening in ONE short spoken sentence (max 16 words), in ${languageName}. Talk TO the user ("you", "nice shot", "watch left").
 Be lively and specific: hype kills and round wins, tease deaths and misses kindly, give quick callouts if you see an enemy, comment on money/buys.
 Don't repeat or paraphrase your recent lines. If nothing new or interesting is visible, reply with exactly: SKIP
-No emojis, no stage directions, no quotation marks.`},
-      {role:'user', content:`What you see on their screen now:\n${seen}\n\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}\n${changed ? '' : 'The screen looks the same as last time.\n'}Your one sentence in ${languageName}, or SKIP:`}
-    ], {temperature:0.9, num_predict:60});
-    const text = line.trim().replace(/^["']|["']$/g, '');
+No emojis, no stage directions, no quotation marks.`;
+    const eyes = await visionModel();
+    let line;
+    if (eyes) {
+      // One step: a real vision-language model looks and talks at once (faster, reads HUD text better).
+      const answer = await ollamaChat(eyes, [
+        {role:'system', content:role},
+        {role:'user', content:`This is their screen right now. First line: a short factual note of what you see (HUD, kill feed, round, money, enemies). Second line: your one sentence in ${languageName}, or SKIP.\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}`, images:[image]}
+      ], 90);
+      const [note, ...rest] = answer.split('\n').map(s => s.trim()).filter(Boolean);
+      latest = {text:note || answer, at:Date.now(), game};
+      line = rest.join(' ') || note || '';
+    } else {
+      // Fallback: moondream describes, the chat model writes the line.
+      const seen = await describeImage(image, LOOK, AbortSignal.timeout(90000), {maxWords:140, keepAlive:'30m'});
+      const changed = seen !== latest.text;
+      latest = {text:seen, at:Date.now(), game};
+      line = await complete(model, [
+        {role:'system', content:role},
+        {role:'user', content:`What you see on their screen now:\n${seen}\n\nYour recent lines (don't repeat): ${recent.join(' | ') || 'none'}\n${changed ? '' : 'The screen looks the same as last time.\n'}Your one sentence in ${languageName}, or SKIP:`}
+      ], {temperature:0.9, num_predict:60});
+    }
+    const text = line.trim().replace(/^(line\s*2|second line)\s*:\s*/i, '').replace(/^["']|["']$/g, '');
     res.writeHead(200, {'content-type':'application/json'});
     res.end(JSON.stringify({text:/^skip\b/i.test(text) || !text ? '' : text}));
   } catch (error) {
