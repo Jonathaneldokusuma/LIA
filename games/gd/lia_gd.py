@@ -38,6 +38,16 @@ VK_F10 = 0x79
 SPACE = 0x39
 HERE = os.path.dirname(os.path.abspath(__file__))
 MEMORY = os.path.join(HERE, 'learned')
+STOP_FILE = os.path.join(HERE, 'stop.flag')   # Lia's app asks her to stop by creating this
+EVENTS = False
+
+
+def emit(kind, text='', **data):
+    """Console text for the .bat; one JSON line per event for Lia's app (--events)."""
+    if EVENTS:
+        print(json.dumps({'type': kind, **data}), flush=True)
+    elif text:
+        print(text, flush=True)
 
 
 class KEYBDINPUT(ctypes.Structure):
@@ -210,13 +220,22 @@ def run(level, player_x):
     lia = Lia(level)
     lia.sight = Sight(player_x)
     eyes = Eyes()
-    print(f"Lia: let's practise {level}! Best so far: {lia.memory.reach:.1f} s after {lia.memory.attempts} attempts.")
-    print('Open the level in Geometry Dash (keep its window in front). F10 stops me.')
+    emit('ready', f"Lia: let's practise {level}! Best so far: {lia.memory.reach:.1f} s after {lia.memory.attempts} attempts.\n"
+         'Open the level in Geometry Dash (keep its window in front). F10 stops me.',
+         level=level, best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
+    if os.path.exists(STOP_FILE):
+        os.remove(STOP_FILE)
+    checked = 0.0
     previous, still_since, moving_at = None, None, time.perf_counter()
     start, pressed, held_until, holding = None, [], 0.0, False
     vision_cooldown = 0.0
     plan_i = 0
     while not stop_pressed():
+        if time.perf_counter() - checked > 0.25:
+            checked = time.perf_counter()
+            if os.path.exists(STOP_FILE):
+                os.remove(STOP_FILE)
+                break
         name, rect = foreground()
         if name != ALLOWED or rect[2] < 200:
             if holding:
@@ -233,7 +252,8 @@ def run(level, player_x):
                 if start is not None:
                     survived = still_since - start
                     better = lia.finish(survived, pressed)
-                    print(f"attempt {lia.memory.attempts}: died at {survived:.2f} s" + ('  new best!' if better else ''))
+                    emit('attempt', f"attempt {lia.memory.attempts}: died at {survived:.2f} s" + ('  new best!' if better else ''),
+                         attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2), improved=better)
                 lia.new_attempt()
                 start, pressed, plan_i, vision_cooldown = now, [], 0, 0.0
                 if holding:
@@ -270,14 +290,17 @@ def run(level, player_x):
     if holding:
         space(False)
     lia.memory.save()
-    print(f'Stopped. Best: {lia.memory.reach:.1f} s, {lia.memory.attempts} attempts. See you next practice!')
+    emit('stopped', f'Stopped. Best: {lia.memory.reach:.1f} s, {lia.memory.attempts} attempts. See you next practice!',
+         best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Lia practises a Geometry Dash level.')
     parser.add_argument('--level', default='level', help='name to remember this level by')
     parser.add_argument('--player-x', type=float, default=0.30, help="her icon's x position, fraction of the window width")
+    parser.add_argument('--events', action='store_true', help='print JSON events (used by the Lia app)')
     args = parser.parse_args()
+    EVENTS = args.events
     if sys.platform != 'win32':
         sys.exit('Windows only.')
     run(args.level, args.player_x)

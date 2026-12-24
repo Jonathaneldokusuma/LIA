@@ -15,6 +15,7 @@ import { Memory, suggestMemories } from './memory.js';
 import { Self } from './self.js';
 import { Thoughts } from './thoughts.js';
 import { osuRoute, osuContext } from './games/osu/routes.js';
+import { gdRoute, gdContext } from './games/gd/routes.js';
 import { watchRoute, watchContext, watchChatModel } from './games/watch/routes.js';
 import { clockContext, wantsTools, runTools } from './tools.js';
 
@@ -130,6 +131,7 @@ const server = http.createServer(async (req, res) => {
     if (await gameRoute(req, res)) return;
     if (await osuRoute(req, res, {model, persona})) return;
     if (await watchRoute(req, res, {model, persona})) return;
+    if (await gdRoute(req, res, {model, persona})) return;
     if (req.method === 'POST' && req.url === '/api/chat') {
       let raw = '';
       for await (const chunk of req) { raw += chunk; if (Buffer.byteLength(raw) > 2600000) return send(res, 413, JSON.stringify({error: 'Conversation or image is too large.'})); }
@@ -154,6 +156,8 @@ const server = http.createServer(async (req, res) => {
       messages = [{role:'system', content: persona + '\n\n' + selfNotes + '\n' + clockContext() + (webSearch ? '\nWeb search is enabled: when tool results are provided, use them and mention sources.' : '') + '\n\n' + recalled.context}, ...recalled.recent];
       const osuNow = /osu|main|play|game|skor|score/i.test(messages.at(-1).content) ? await osuContext() : '';
       if (osuNow) messages.unshift({role:'system', content:osuNow});
+      const dashing = gdContext();
+      if (dashing) messages.unshift({role:'system', content:dashing});
       const watching = watchContext();
       if (watching) messages.unshift({role:'system', content:watching});
       const facts = await operatorContext(messages).catch(() => '');

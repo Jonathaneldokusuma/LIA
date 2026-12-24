@@ -39,3 +39,4 @@ voice/last-success.json
 *.rbxlx.lock
 games/osu/learned.json
 games/gd/learned/
+games/gd/stop.flag

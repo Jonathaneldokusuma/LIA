@@ -1,0 +1,107 @@
+// Lia plays Geometry Dash: her own sidebar page, live attempts, spoken reactions.
+(() => {
+  const nav = document.createElement('button');
+  nav.className = 'nav-item'; nav.dataset.view = 'gd'; nav.title = 'Geometry Dash';
+  nav.innerHTML = '<i data-lucide="square-play"></i><span>Dash</span>';
+  document.querySelector('.rail nav').append(nav);
+  const view = document.createElement('section');
+  view.id = 'gdView'; view.className = 'view';
+  view.innerHTML = `
+    <div class="section-heading"><div><span class="eyebrow">LIA PLAYS</span><h2>Geometry Dash</h2></div></div>
+    <div class="osu-toolbar">
+      <label>Level <input id="gdLevel" type="text" maxlength="80" placeholder="e.g. Stereo Madness"></label>
+      <button id="gdPlay" type="button"><i data-lucide="play"></i>Let Lia practise</button>
+      <button id="gdStop" type="button" hidden><i data-lucide="square"></i>Stop (F10)</button>
+    </div>
+    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level by the name you type. Don't use her runs for leaderboards or verifying levels.</span></p>
+    <p id="gdStatus" role="status"></p>
+    <div class="osu-grid">
+      <div class="osu-stat"><small>Attempt</small><strong id="gdAttempt">–</strong></div>
+      <div class="osu-stat"><small>Last death</small><strong id="gdDied">–</strong></div>
+      <div class="osu-stat"><small>Best</small><strong id="gdBest">–</strong></div>
+    </div>
+    <h3>Lia's reactions</h3>
+    <ol id="gdLog"></ol>`;
+  document.querySelector('main').append(view);
+  const el = id => document.getElementById(id);
+  el('gdLevel').value = localStorage.getItem('lia-gd-level') || '';
+  nav.onclick = () => {
+    document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item === nav));
+    document.querySelectorAll('.view').forEach(item => item.classList.toggle('active-view', item === view));
+    refresh();
+  };
+  window.lucide?.createIcons();
+
+  let lastEvent = 0, poll, lastComment = 0, deathsSinceComment = 0, speaking = Promise.resolve();
+  const status = text => { el('gdStatus').textContent = text; };
+
+  async function api(route, body) {
+    const response = await fetch('/api/gd' + route, body ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Geometry Dash helper error ${response.status}`);
+    return data;
+  }
+
+  async function react(event) {
+    // Talk on the moments that matter, not on every one of hundreds of deaths.
+    if (event.type === 'attempt' && !event.improved) {
+      if (++deathsSinceComment < 6 || Date.now() - lastComment < 15000) return;
+    }
+    deathsSinceComment = 0; lastComment = Date.now();
+    try {
+      const language = replyLanguage === 'auto' ? (replyDelivery.language || 'auto') : replyLanguage;
+      const {text} = await api('/comment', {...event, language});
+      if (!text) return;
+      addMessage('lia', text);
+      const item = document.createElement('li'); item.textContent = text; el('gdLog').prepend(item);
+      if (voiceReplies && !chatPending) {
+        speaking = speaking.then(() => {
+          replyDelivery = {emotion: event.improved ? 'happy' : event.type === 'attempt' ? 'surprised' : 'curious', language};
+          return speakRvc(text);
+        }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  async function pollEvents() {
+    try {
+      for (const event of await api('/events?since=' + lastEvent)) {
+        lastEvent = Math.max(lastEvent, event.id);
+        if (event.type === 'ready') { status(`Practising ${event.level}. Open it in Geometry Dash — F10 stops her.`); el('gdBest').textContent = event.best + ' s'; }
+        if (event.type === 'attempt') {
+          el('gdAttempt').textContent = event.attempt;
+          el('gdDied').textContent = event.died + ' s';
+          el('gdBest').textContent = event.best + ' s';
+          if (event.improved) status(`New best: ${event.best} s on attempt ${event.attempt}!`);
+        }
+        if (event.type === 'stopped') status(`Stopped. Best ${event.best} s after ${event.attempts} attempts.`);
+        if (event.type === 'error') status(event.message);
+        react(event);
+      }
+      const now = await api('/status');
+      el('gdPlay').hidden = now.active; el('gdStop').hidden = !now.active;
+      if (!now.active) { clearInterval(poll); poll = undefined; }
+    } catch (error) { status(error.message); }
+  }
+
+  async function refresh() {
+    try {
+      const now = await api('/status');
+      el('gdPlay').hidden = now.active; el('gdStop').hidden = !now.active;
+      if (now.active && !poll) poll = setInterval(pollEvents, 700);
+    } catch {}
+  }
+
+  el('gdPlay').onclick = async () => {
+    const level = el('gdLevel').value.trim();
+    if (!level) { status('Type the level name first, so she can remember it.'); el('gdLevel').focus(); return; }
+    localStorage.setItem('lia-gd-level', level);
+    try {
+      await api('/play', {level});
+      status('Starting…');
+      if (!poll) poll = setInterval(pollEvents, 700);
+      refresh();
+    } catch (error) { status(error.message); }
+  };
+  el('gdStop').onclick = async () => { try { await api('/stop', {}); status('Stopping…'); } catch (error) { status(error.message); } };
+})();
