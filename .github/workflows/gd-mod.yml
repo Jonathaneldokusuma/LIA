@@ -21,7 +21,7 @@ jobs:
         continue-on-error: true
         uses: geode-sdk/build-geode-mod@main
         with:
-          source-dir: games/gd/mod
+          path: games/gd/mod
           combine: true
           target: Win64
           sdk: v6.1.0

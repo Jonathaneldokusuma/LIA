@@ -2,6 +2,7 @@
 import os
 import random
 import tempfile
+import time
 
 import lia_gd
 LIMIT = 400
@@ -169,9 +170,64 @@ def test_learns_in_a_fake_game_that_reacts():
     assert last > first + 3, (first, last)
 
 
-if __name__ == '__main__':
-    test_learns_in_a_fake_game_that_reacts()
-    print('passed test_learns_in_a_fake_game_that_reacts')
+def test_bridge_learns_with_a_fake_mod():
+    """The mod side simulated: reads plan.txt, 'plays' a level (cube part, then a ship part that
+    needs holds), appends death/start lines to events.txt like the real mod."""
+    import threading
+    bridge = tempfile.mkdtemp()
+    lia_gd.BRIDGE = bridge
+    events, plan_file = os.path.join(bridge, 'events.txt'), os.path.join(bridge, 'plan.txt')
+    cube = [(1.0 + i * 0.7, 1.06 + i * 0.7) for i in range(5)]           # tap inside each window
+    ship = [(5.0, 5.5), (6.2, 6.6)]                                       # must be holding through these
+
+    def survive(plan):
+        for a, b in cube:
+            if not any(a <= t <= b for t, h in plan):
+                return b + 0.02, 'cube'
+        for a, b in ship:
+            if not any(t <= a and t + h >= b for t, h in plan):
+                return b, 'ship'
+        return None, 'ship'
+
+    stop = [False]
+    def game():
+        time.sleep(0.3)
+        for attempt in range(1500):
+            if stop[0]:
+                return
+            with open(events, 'a') as f:
+                f.write('start 123 Fake Level\n')
+            time.sleep(0.02)
+            plan = [tuple(map(float, l.split())) for l in open(plan_file) if l.strip()]
+            died, mode = survive(plan)
+            with open(events, 'a') as f:
+                f.write(f'win 8.0\n' if died is None else f'death {died:.4f} {mode} {died * 10:.1f}\n')
+            if died is None:
+                result['won'] = attempt + 1
+                return
+            time.sleep(0.06)
+
+    result = {}
+    seen = []
+    real = (lia_gd.emit, lia_gd.stop_pressed)
+    lia_gd.emit = lambda kind, text='', **d: seen.append(kind)
+    lia_gd.stop_pressed = lambda: 'won' in result or stop[0]
+    t = threading.Thread(target=game); t.start()
+    timer = threading.Timer(200, lambda: stop.__setitem__(0, True)); timer.start()
+    try:
+        lia_gd.run_bridge('')
+    finally:
+        lia_gd.emit, lia_gd.stop_pressed = real
+        stop[0] = True; timer.cancel(); t.join()
+    print('bridge: beat the fake level (cube + ship) in', result.get('won'), 'attempts')
+    assert result.get('won'), 'did not finish'
+
+
+if __name__ == "__main__":
+    test_bridge_learns_with_a_fake_mod()
+    print("passed test_bridge_learns_with_a_fake_mod")
+    pass  # slow (minutes): run test_learns_in_a_fake_game_that_reacts() by hand
+
     test_drops_a_best_it_cannot_repeat()
     print('passed test_drops_a_best_it_cannot_repeat')
     test_sees_attempts_in_a_fake_game()

@@ -222,6 +222,7 @@ class Lia:
         self.rng = rng or random.Random()
         self.sight = Sight()
         self.plan, self.cut = [], 0.0
+        self.mode = 'cube'                                # where she died last (from the mod)
 
     def identify(self, frame):
         """No level name typed: recognise the level by how its start looks, or start a new memory."""
@@ -255,8 +256,15 @@ class Lia:
         elif near and choice < 0.6:                       # drop one jump
             near.pop(self.rng.randrange(len(near)))
         elif choice < 0.8:                                # add a jump in the danger zone
-            # the jump that saves her is nearly always just before where she died
-            near.append((self.rng.uniform(max(self.cut, m.reach - 0.35), m.reach), 0.06))
+            # the jump that saves her is nearly always just before where she died. Ship, wave
+            # and swing are flown by holding, so there a press is a hold, not a tap.
+            if self.mode in HOLD_MODES:               # flying: start holding a bit before, for longer
+                self.cut = min(self.cut, max(0.0, m.reach - 1.2))
+                keep = [p for p in m.best if p[0] < self.cut]
+                near = [p for p in m.best if self.cut <= p[0] < m.reach + 0.05]
+                near.append((self.rng.uniform(max(self.cut, m.reach - 1.0), m.reach - 0.05), self.rng.uniform(0.15, 0.9)))
+            else:
+                near.append((self.rng.uniform(max(self.cut, m.reach - 0.35), m.reach), 0.06))
         elif near:                                        # hold one longer/shorter (ship, ball, orbs)
             i = self.rng.randrange(len(near))
             t, hold = near[i]
@@ -281,6 +289,83 @@ class Lia:
             self.early = 0
         m.save()
         return improved
+
+
+HOLD_MODES = ('ship', 'wave', 'swing')
+BRIDGE = os.path.join(os.environ.get('LOCALAPPDATA', HERE), 'LiaBridge')
+
+
+def run_bridge(level):
+    """With the Lia Bridge mod installed: the game itself tells her the exact time of each death
+    and her mode, and plays her plan on exact frames. No screen guessing, fully repeatable."""
+    events_file, plan_file = os.path.join(BRIDGE, 'events.txt'), os.path.join(BRIDGE, 'plan.txt')
+    lia = Lia(level or 'unnamed')
+    emit('ready', "Lia (mod connected): open any level, I'll learn it. F10 stops me.",
+         level=level, best=round(lia.memory.reach, 2), attempts=lia.memory.attempts, bridge=True)
+    if os.path.exists(STOP_FILE):
+        os.remove(STOP_FILE)
+    with open(events_file, 'a', encoding='utf-8'):
+        pass
+    position = os.path.getsize(events_file)       # only new events
+    started, last_progress, last_mode = None, 0.0, 'cube'
+
+    def write_plan():
+        lia.new_attempt()
+        with open(plan_file + '.tmp', 'w', encoding='utf-8') as f:
+            f.writelines(f'{t:.4f} {h:.4f}\n' for t, h in lia.plan)
+        for _ in range(50):                       # the game may be reading it right now
+            try:
+                os.replace(plan_file + '.tmp', plan_file)
+                break
+            except PermissionError:
+                time.sleep(0.01)
+
+    write_plan()                                  # ready for the first attempt
+    while not stop_pressed() and not os.path.exists(STOP_FILE):
+        with open(events_file, encoding='utf-8', errors='replace') as f:
+            f.seek(position)
+            lines = f.readlines()
+            position = f.tell()
+        for line in lines:
+            kind, _, rest = line.strip().partition(' ')
+            if kind == 'start':
+                level_id, _, title = rest.partition(' ')
+                name = level or f'{title} ({level_id})'
+                if name != lia.memory.name:       # a different level: load what she knows about it
+                    lia.memory = Memory(name)
+                    emit('level', f'Level: {name}', level=name, known=lia.memory.attempts > 0,
+                         best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
+                    write_plan(); lia.memory.attempts -= 1
+                started = time.perf_counter()
+            elif kind == 'mode':
+                last_mode = rest.split()[1] if len(rest.split()) > 1 else last_mode
+                emit('mode', '', mode=last_mode)
+            elif kind == 'death':
+                parts = rest.split()
+                survived, lia.mode = float(parts[0]), parts[1]
+                percent = float(parts[2]) if len(parts) > 2 else 0.0
+                better = lia.finish(survived, [p for p in lia.plan if p[0] < survived])
+                close = not better and lia.memory.reach - survived < 1.0 and survived > 3
+                emit('attempt', f"attempt {lia.memory.attempts}: died at {survived:.2f} s ({percent:.0f}%, {lia.mode})" + ('  new best!' if better else ''),
+                     attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2),
+                     improved=better, close=close, percent=round(percent), mode=lia.mode)
+                write_plan()                      # GD restarts ~1 s later and reads the new plan
+                started = None
+            elif kind == 'win':
+                lia.memory.reach = max(lia.memory.reach, float(rest or 0)); lia.memory.save()
+                emit('win', 'I beat it!!', attempts=lia.memory.attempts, best=round(lia.memory.reach, 2))
+            elif kind == 'quit':
+                started = None
+        if started and time.perf_counter() - last_progress > 8:
+            last_progress = time.perf_counter()
+            emit('progress', '', t=round(time.perf_counter() - started, 1), best=round(lia.memory.reach, 2),
+                 attempt=lia.memory.attempts, mode=last_mode)
+        time.sleep(0.05)
+    if os.path.exists(STOP_FILE):
+        os.remove(STOP_FILE)
+    lia.memory.save()
+    emit('stopped', f'Stopped. Best: {lia.memory.reach:.1f} s, {lia.memory.attempts} attempts.',
+         best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
 
 
 def run(level, player_x):
@@ -444,4 +529,8 @@ if __name__ == '__main__':
     JUMP = args.jump
     if sys.platform != 'win32':
         sys.exit('Windows only.')
-    run(args.level, args.player_x)
+    # The mod is installed (it creates its folder the first time a level is played): use it.
+    if os.path.isdir(BRIDGE):
+        run_bridge(args.level)
+    else:
+        run(args.level, args.player_x)
