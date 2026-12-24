@@ -270,11 +270,13 @@ def run(level, player_x):
     if os.path.exists(STOP_FILE):
         os.remove(STOP_FILE)
     checked = 0.0
-    previous, still_since, moving_at = None, None, time.perf_counter()
+    previous = None
     start, pressed, held_until, holding = None, [], 0.0, False
     vision_cooldown = 0.0
     plan_i = 0
     looked = True
+    moves, dark_at, lit_at, last_still, last_moving, fp_checked = [0.0], -9.0, time.perf_counter(), -9.0, 0.0, 0.0
+    opening, looked_at, said = None, 0.0, 0
     while not stop_pressed():
         if time.perf_counter() - checked > 0.25:
             checked = time.perf_counter()
@@ -289,34 +291,73 @@ def run(level, player_x):
             continue
         now = time.perf_counter()
         frame = eyes.look(rect)
-        if previous is not None:
-            change = difference(frame, previous)
-            # Death: the camera stops (still frames), then the level snaps back to the start (a cut).
-            died = still_since is not None and now - still_since > 0.25
-            if change > 22 and (died or start is None):      # first cut = the level opening
-                if start is not None:
-                    survived = still_since - start
-                    better = lia.finish(survived, pressed)
-                    emit('attempt', f"attempt {lia.memory.attempts}: died at {survived:.2f} s" + ('  new best!' if better else ''),
-                         attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2), improved=better)
-                lia.new_attempt()
-                start, pressed, plan_i, vision_cooldown = now, [], 0, 0.0
-                looked = not auto
-                if holding:
-                    space(False); holding = False
-            if change < 1.2:
-                still_since = still_since or now
-            else:
-                still_since, moving_at = None, now
+        bright = sum(frame[::7]) / len(frame[::7])
+        change = difference(frame, previous) if previous is not None else 0.0
         previous = frame
+        moves.append(change); del moves[:-90]
+        typical = sorted(moves)[len(moves) // 2]
+        if bright < 18:
+            dark_at = now
+        if bright >= 12:
+            lit_at = now
+        # Frozen = nothing moved for a while (single repeated frames are normal: capture is faster
+        # than the game draws).
+        frozen_for = now - last_moving
+        if change >= max(0.8, typical * 0.25):
+            last_moving = now
+        t = now - start if start is not None else 0.0
+        reason = None
+        if start is None:
+            # Level opening: GD fades in from black, or the screen cuts straight to the level.
+            if bright > 30 and ((now - dark_at < 1.5 and change > 1.5) or change > 14):
+                reason = 'open'
+        elif t > 0.8:
+            # Death: the camera stops, then the level snaps back to its start (a cut),
+            # or the frame simply looks like the level's opening again.
+            if change > max(14, typical * 2) and frozen_for > 0.3 and bright > 30:
+                reason = 'cut'
+            elif opening and t > 1.3 and now - fp_checked > 0.05:
+                fp_checked = now
+                if sum(abs(a - b) for a, b in zip(fingerprint(frame), opening)) / len(opening) < 9:
+                    reason = 'opening'
+            if now - lit_at > 0.4:
+                reason = 'left'                   # dark screen: back to the menu
+        if now - looked_at > 3:                   # what she sees, for the page (helps tuning)
+            looked_at = now
+            emit('look', '', bright=round(bright), change=round(typical, 1), playing=start is not None, t=round(t, 1))
+        if reason and start is not None:
+            # 'opening' is seen 0.35 s into the new attempt; GD waits ~1 s after a death before restarting.
+            survived = (now - frozen_for - start) if reason == 'cut' else t - 1.0 - (0.35 if reason == 'opening' else 0)
+            if reason == 'left':                 # went dark ~1 s after the death
+                survived = lit_at - start - 1.0
+            survived = max(0.0, min(survived, t))
+            better = lia.finish(survived, [p for p in pressed if p[0] < survived])
+            close = not better and lia.memory.reach - survived < 1.0 and survived > 3
+            emit('attempt', f"attempt {lia.memory.attempts}: died at {survived:.2f} s" + ('  new best!' if better else ''),
+                 attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2), improved=better, close=close)
+            if holding:
+                space(False); holding = False
+            start = None
+            if reason == 'left':
+                continue
+        if reason:
+            lia.new_attempt()
+            start, pressed, plan_i, vision_cooldown, said = now - (0.35 if reason == 'opening' else 0), [], 0, 0.0, 0
+            looked = not auto
         if start is None:
             time.sleep(0.004)
             continue
         t = now - start
-        if not looked and t > 0.3:                # the opening is on screen: which level is this?
+        if t > 0.35 and not opening:
+            opening = fingerprint(frame)          # how this level starts, to spot restarts
+        if t - said > 8:                          # still alive: tell the app how far she is
+            said = t
+            emit('progress', '', t=round(t, 1), best=round(lia.memory.reach, 2), attempt=lia.memory.attempts)
+        if not looked and t > 0.35:                # the opening is on screen: which level is this?
             looked = True
             before = lia.memory.name
             name_, known = lia.identify(frame)
+            opening = lia.memory.fingerprint or opening
             if name_ != before:
                 lia.new_attempt(); lia.memory.attempts -= 1   # rebuild the plan from this level's memory
                 plan_i = sum(1 for p in lia.plan if p[0] < t)

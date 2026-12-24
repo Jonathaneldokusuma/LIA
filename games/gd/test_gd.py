@@ -57,7 +57,56 @@ def test_recognises_levels():
     assert not known3
 
 
+def test_sees_attempts_in_a_fake_game():
+    """Menu -> fade from black -> level scrolls -> dies at 3 s (freeze 1 s) -> snaps back -> ... ."""
+    W, H = lia_gd.Eyes.W, lia_gd.Eyes.H
+    rng = random.Random(9)
+    strip = [rng.randrange(40, 220) for _ in range(4000)]          # the level, scrolling left
+    clock = [0.0]
+    deaths = [3.0, 5.0, 4.0]
+
+    def scene(t):
+        if t < 1.0:                                                  # menu: still-ish
+            return [90] * (W * H)
+        if t < 1.5:                                                  # fade through black
+            return [5] * (W * H)
+        lt = t - 1.5
+        for d in deaths:                                             # which attempt are we in?
+            if lt < d + 1.0:
+                x = int(min(lt, d) * 60)                             # frozen after dying
+                return [strip[(x + c) % 4000] for _ in range(H) for c in range(W)]
+            lt -= d + 1.0
+        return [5] * (W * H)                                         # back to the menu
+
+    class FakeEyes:
+        W, H = lia_gd.Eyes.W, lia_gd.Eyes.H
+
+        def look(self, region):
+            return scene(clock[0])
+
+    seen = []
+    real = (lia_gd.foreground, lia_gd.Eyes, lia_gd.time.perf_counter, lia_gd.time.sleep, lia_gd.space, lia_gd.stop_pressed, lia_gd.emit)
+    lia_gd.foreground = lambda: ('geometrydash.exe', (0, 0, 1280, 720))
+    lia_gd.Eyes = FakeEyes
+    lia_gd.time.perf_counter = lambda: clock[0]
+    lia_gd.time.sleep = lambda s: clock.__setitem__(0, clock[0] + max(s, 0.008))
+    lia_gd.space = lambda down: None
+    lia_gd.stop_pressed = lambda: clock[0] > 18
+    lia_gd.emit = lambda kind, text='', **data: seen.append((kind, data))
+    try:
+        lia_gd.run('fake game', 0.3)
+    finally:
+        (lia_gd.foreground, lia_gd.Eyes, lia_gd.time.perf_counter, lia_gd.time.sleep, lia_gd.space, lia_gd.stop_pressed, lia_gd.emit) = real
+    died = [d['died'] for k, d in seen if k == 'attempt']
+    print('deaths seen:', died)
+    assert len(died) == 3, died
+    for got, want in zip(died, deaths):
+        assert abs(got - want) < 0.3, (got, want)
+
+
 if __name__ == '__main__':
+    test_sees_attempts_in_a_fake_game()
+    print('passed test_sees_attempts_in_a_fake_game')
     test_practice_beats_level()
     print('passed test_practice_beats_level')
     test_recognises_levels()

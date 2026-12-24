@@ -15,6 +15,7 @@
     </div>
     <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level, by its name if you type one, or by how it starts if you don't. Don't use her runs for leaderboards or verifying levels.</span></p>
     <p id="gdStatus" role="status"></p>
+    <p id="gdEyes" class="gd-eyes"></p>
     <div class="osu-grid">
       <div class="osu-stat"><small>Attempt</small><strong id="gdAttempt">–</strong></div>
       <div class="osu-stat"><small>Last death</small><strong id="gdDied">–</strong></div>
@@ -32,6 +33,7 @@
   };
   window.lucide?.createIcons();
 
+  const said = [];
   let lastEvent = 0, poll, lastComment = 0, deathsSinceComment = 0, speaking = Promise.resolve();
   const status = text => { el('gdStatus').textContent = text; };
 
@@ -43,15 +45,22 @@
   }
 
   async function react(event) {
-    // Talk on the moments that matter, not on every one of hundreds of deaths.
-    if (event.type === 'attempt' && !event.improved) {
-      if (++deathsSinceComment < 6 || Date.now() - lastComment < 15000) return;
+    // Chatty, like a streamer: every new best and near miss, every couple of deaths, and now and
+    // then while she's alive. Never faster than her voice can keep up with.
+    if (event.type === 'look') return;
+    const quiet = Date.now() - lastComment;
+    if (event.type === 'attempt') {
+      deathsSinceComment++;
+      if (!event.improved && !event.close && (deathsSinceComment < 2 || quiet < 6000)) return;
     }
+    if (event.type === 'progress' && quiet < 9000) return;
+    event = {...event, streak: deathsSinceComment};
     deathsSinceComment = 0; lastComment = Date.now();
     try {
       const language = replyLanguage === 'auto' ? (replyDelivery.language || 'auto') : replyLanguage;
-      const {text} = await api('/comment', {...event, language});
+      const {text} = await api('/comment', {...event, language, recent: said.slice(-6)});
       if (!text) return;
+      said.push(text);
       addMessage('lia', text);
       const item = document.createElement('li'); item.textContent = text; el('gdLog').prepend(item);
       if (voiceReplies && !chatPending) {
@@ -77,11 +86,14 @@
         }
         if (event.type === 'stopped') status(`Stopped. Best ${event.best} s after ${event.attempts} attempts.`);
         if (event.type === 'error') status(event.message);
+        if (event.type === 'look') el('gdEyes').textContent = event.bright < 8
+          ? 'She sees a black screen: switch Geometry Dash to windowed or borderless.'
+          : `What she sees: brightness ${event.bright}, movement ${event.change}, ${event.playing ? `in an attempt (${event.t} s)` : 'waiting for a level to start'}`;
         react(event);
       }
       const now = await api('/status');
       el('gdPlay').hidden = now.active; el('gdStop').hidden = !now.active;
-      if (!now.active) { clearInterval(poll); poll = undefined; }
+      if (!now.active) { clearInterval(poll); poll = undefined; el('gdEyes').textContent = ''; }
     } catch (error) { status(error.message); }
   }
 

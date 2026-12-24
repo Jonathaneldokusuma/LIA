@@ -48,7 +48,12 @@ const describe = e => ({
     : 'You are about to play Geometry Dash. Any level the user opens, you will recognise it if you practised it before.',
   attempt: e.improved
     ? `You died in Geometry Dash at ${e.died} seconds, but that is your NEW BEST on this level (attempt ${e.attempt}).`
-    : `You died in Geometry Dash at ${e.died} seconds on attempt ${e.attempt}. Your best is ${e.best} seconds.`,
+    : e.close
+      ? `You died in Geometry Dash at ${e.died} seconds, SO close to your best of ${e.best} seconds (attempt ${e.attempt}).`
+      : `You died in Geometry Dash at ${e.died} seconds on attempt ${e.attempt}${e.streak > 1 ? `, that's ${e.streak} deaths since you last said anything` : ''}. Your best is ${e.best} seconds.`,
+  progress: e.t > e.best - 2 && e.best > 0
+    ? `You are ${e.t} seconds into a Geometry Dash attempt, close to your best of ${e.best} seconds. Nervous and excited.`
+    : `You are alive ${e.t} seconds into Geometry Dash attempt ${e.attempt}. Say something while you play (focus, the music, the level, a joke).`,
   stopped: `You stopped practising Geometry Dash. Best: ${e.best} seconds after ${e.attempts} attempts.`,
   error: `Geometry Dash problem: ${e.message}`
 })[e.type];
@@ -83,8 +88,8 @@ export async function gdRoute(req, res, {model, persona}) {
       let languageName = 'the same language the user usually speaks';
       try { if (code) languageName = new Intl.DisplayNames(['en'], {type: 'language'}).of(code); } catch {}
       const line = await complete(model, [
-        {role: 'system', content: `${persona}\n\nRight now YOU, Lia, are playing Geometry Dash yourself while the user watches. Talk about YOUR OWN play in first person. React in ONE short spoken sentence (max 15 words) in ${languageName}. Be playful: hype yourself on a new best, groan or tease yourself when you die again. No emojis, no stage directions.`},
-        {role: 'user', content: `[Game event] ${situation}\nYour one-sentence reaction in ${languageName}:`}
+        {role: 'system', content: `${persona}\n\nRight now YOU, Lia, are playing Geometry Dash yourself while the user watches. Talk about YOUR OWN play in first person. React in ONE short spoken sentence (max 15 words) in ${languageName}. Be playful and vary it every time, like a streamer: hype yourself on a new best, groan, make excuses or joke when you die, trash-talk the level, mention the attempt count. Never repeat a line you already said. No emojis, no stage directions.`},
+        {role: 'user', content: `[Game event] ${situation}\n${Array.isArray(data.recent) && data.recent.length ? `Lines you already said (say something different): ${data.recent.slice(-6).map(String).join(' | ').slice(0, 900)}\n` : ''}Your one-sentence reaction in ${languageName}:`}
       ], {temperature: 0.9, num_predict: 60});
       return send(200, {text: line.trim().replace(/^"|"$/g, '')}), true;
     }
