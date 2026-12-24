@@ -259,8 +259,27 @@ def test_finds_an_earlier_route_change():
     assert attempt < 399
 
 
+def test_switches_route_by_changing_an_earlier_hold():
+    """Like Paradox of Pangea at 5.5%: her long hold at 2.4 s takes the low route, which always
+    dies at 3.0 s; a short hold there takes the top route. Wrong tries die earlier (2.6 s)."""
+    lia = lia_gd.Lia('route hold fake', random.Random(5))
+    lia.mode, lia.exact = 'robot', True
+    lia.memory.best, lia.memory.reach = [(1.0, 0.06), (2.4, 0.4)], 3.0
+    lia.memory.deaths = [3.0] * 120                       # stuck here for a long time already
+    for attempt in range(1, 400):
+        lia.new_attempt()
+        at = [p for p in lia.plan if abs(p[0] - 2.4) < 0.01]
+        if at and at[0][1] <= 0.16:
+            break                                          # took the top route
+        lia.finish(3.0 if at else 2.6, [p for p in lia.plan if p[0] < 2.6])
+    print('switched to the top route in', attempt, 'attempts')
+    assert attempt < 60, attempt
+
+
 
 if __name__ == "__main__":
+    test_switches_route_by_changing_an_earlier_hold()
+    print("passed test_switches_route_by_changing_an_earlier_hold")
     test_finds_an_earlier_route_change()
     print("passed test_finds_an_earlier_route_change")
     test_learns_robot_long_jumps()

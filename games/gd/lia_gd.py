@@ -264,9 +264,12 @@ class Lia:
         if self.mode in HOLD_MODES:                        # flying: long early holds keep you up
             out.sort(key=lambda c: (-c[2], c[1]))
         # Earlier presses in the window: drop them, or hold them differently (a different route).
+        route = []
         for p in [p for p in self.memory.best if reach - back <= p[0] < reach and p[0] > start]:
-            out.append(('drop', p))
-            out.extend(('hold', p, h) for h in holds + (0.6,) if abs(h - p[1]) > 0.02)
+            route.append(('drop', p))
+            route.extend(('hold', p, h) for h in holds + (0.6,) if abs(h - p[1]) > 0.02)
+        # Stuck after the near search: the route is the likely mistake, so try those first.
+        out = route + out if widen > 1 else out + route
         out.append(('none',))                              # also: no press at all near the spot
         return out
 
@@ -343,7 +346,7 @@ class Lia:
         # before that, the "best" can't be repeated (a fluke, a mis-seen restart, a different
         # setting): trust what really happens and practise from there instead.
         self.early = getattr(self, 'early', 0) + 1 if survived < self.cut - 0.5 else 0
-        if self.early >= 6:
+        if self.early >= 6 and not getattr(self, 'exact', False):
             recent = sorted(m.deaths[-6:])
             m.reach = recent[len(recent) // 2]
             m.best = [p for p in m.best if p[0] < m.reach]
@@ -362,6 +365,7 @@ def run_bridge(level):
     and her mode, and plays her plan on exact frames. No screen guessing, fully repeatable."""
     events_file, plan_file = os.path.join(BRIDGE, 'events.txt'), os.path.join(BRIDGE, 'plan.txt')
     lia = Lia(level or 'unnamed')
+    lia.exact = True        # the mod's timing is exact: a best run is always repeatable, never a fluke
     emit('ready', "Lia (mod connected): open any level, I'll learn it. F10 stops me.",
          level=level, best=round(lia.memory.reach, 2), attempts=lia.memory.attempts, bridge=True)
     if os.path.exists(STOP_FILE):
@@ -403,6 +407,7 @@ def run_bridge(level):
                 name = level or f'{title} ({level_id})'
                 if name != lia.memory.name:       # a different level: load what she knows about it
                     lia.memory = Memory(name)
+                    lia.exact = True
                     emit('level', f'Level: {name}', level=name, known=lia.memory.attempts > 0,
                          best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
                     write_plan(); lia.memory.attempts -= 1
