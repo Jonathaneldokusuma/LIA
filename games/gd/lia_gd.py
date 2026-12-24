@@ -263,8 +263,9 @@ class Lia:
     def new_attempt(self):
         """Replay the best run up to shortly before where it ended, then try something different."""
         m = self.memory
-        if getattr(self, 'queue_for', None) != (m.reach, self.mode):
-            self.queue_for, self.queue = (m.reach, self.mode), self.candidates()
+        spot = (round(m.reach, 1), self.mode)
+        if getattr(self, 'queue_for', None) != spot:
+            self.queue_for, self.queue = spot, self.candidates()
         if self.queue:
             pick = self.queue.pop(0)
             if pick is None:                               # drop the presses just before the death
@@ -308,7 +309,9 @@ class Lia:
     def finish(self, survived, pressed):
         m = self.memory
         m.deaths.append(round(survived, 2))
-        improved = survived > m.reach + 0.02
+        # Only a real step forward counts: tiny differences (a few hundredths of a second) at the
+        # same obstacle used to restart her search for that spot over and over.
+        improved = survived > m.reach + 0.1
         if improved:
             m.best, m.reach = pressed, survived
         # Replaying her best should get her to where she changes things. If she keeps dying well
