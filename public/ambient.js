@@ -1,4 +1,4 @@
-﻿// Lia's own initiative: random thoughts when it's quiet, and (in the Lia app) glancing at your screen
+// Lia's own initiative: random thoughts when it's quiet, and (in the Lia app) glancing at your screen
 // on her own. Both are switches next to "Voice replies" and are remembered.
 (() => {
   const voice = document.getElementById('speakToggle')?.closest('label');

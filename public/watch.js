@@ -1,4 +1,4 @@
-﻿// "Watch me play": share your game window and Lia comments like a co-host.
+// "Watch me play": share your game window and Lia comments like a co-host.
 // Read-only: Lia only looks at the picture. She never presses keys or moves the mouse in the game.
 (() => {
   const anchor = document.getElementById('screenCapture');

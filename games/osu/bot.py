@@ -1,4 +1,4 @@
-﻿"""Lia's osu! player: follows a parsed beatmap in time with the song and drives mouse + Z/X keys.
+"""Lia's osu! player: follows a parsed beatmap in time with the song and drives mouse + Z/X keys.
 
 OFFLINE / UNRANKED PLAY ONLY. Automated input on submitted scores breaks osu! rules
 and gets accounts restricted. The service refuses to start unless the user confirms this.
@@ -105,6 +105,8 @@ class Player:
     def __init__(self, beatmap, clock, field, skill='casual', on_event=None, alive=lambda: True):
         self.map, self.clock, self.field, self.alive = beatmap, clock, field, alive
         self.aim, self.timing, self.whiff, self.lag = SKILLS.get(skill, SKILLS['casual'])
+        self.stream_bias = lambda: 0.0        # learned stream correction (ms), set by the service
+        self.current = None
         self.perfect = skill == 'perfect'   # still smooth and human-shaped, but tighter: small arcs, no overshoot
         self.on_event = on_event or (lambda *_: None)
         self.running = False
@@ -115,13 +117,17 @@ class Player:
     def plan(self):
         """Decide per-object offsets once, so the cursor path is smooth and consistent."""
         radius = self.map.radius
-        # Hard maps have tight windows (OD9: 300 = Â±26ms, 50 = Â±75ms). Keep timing noise a fraction
+        # Hard maps have tight windows (OD9: 300 = ±26ms, 50 = ±75ms). Keep timing noise a fraction
         # of the 50 window so a 5* map costs some 100s, not a pile of misses; clamp outliers.
         window50 = 200 - 10 * getattr(self.map, 'od', 5)
         sigma = min(self.timing, window50 * 0.22)
         plan = []
         previous = None
-        for obj in self.map.objects:
+        objects = self.map.objects
+        for i, obj in enumerate(objects):
+            # Part of a stream: notes packed closer than ~1/4 beat at 180 BPM, on either side.
+            gaps = [obj.time - objects[i - 1].end_time if i else 1e9, objects[i + 1].time - obj.end_time if i + 1 < len(objects) else 1e9]
+            stream = obj.kind == 'circle' and min(gaps) < 110
             # People slip on hard moves (big, fast jumps), almost never on easy ones. Scale the
             # whiff chance by how fast the cursor has to travel to reach this note.
             if previous is None or obj.kind == 'spinner':
@@ -138,7 +144,7 @@ class Player:
             error = max(-window50 * 0.6, min(window50 * 0.6, self.rng.gauss(0, sigma)))
             press = obj.time + error
             plan.append({'obj': obj, 'dx': math.cos(angle) * spread, 'dy': math.sin(angle) * spread,
-                         'press': press, 'miss': miss,
+                         'press': press, 'miss': miss, 'stream': stream,
                          # A wrist moves in arcs, not rulers: bend each move a little, mostly the same
                          # way (habit), and overshoot big jumps slightly before settling.
                          'curve': self.rng.gauss(0.09 * self.handedness, 0.06) * (0.35 if self.perfect else 1),
@@ -180,6 +186,9 @@ class Player:
         x = max(-40, min(552, cx + dx * ease))
         y = max(-30, min(414, cy + dy * ease))
         return x, y
+
+    def in_stream(self):
+        return bool(self.current and self.current.get('stream'))
 
     def run(self):
         self.running = True
@@ -223,6 +232,8 @@ class Player:
             past_since = None
             step = plan[index]
             obj = step['obj']
+            self.current = step
+            press_at = step['press'] - (self.stream_bias() if step.get('stream') else 0.0)
             if obj.end_time < now - 300 and not held:
                 index += 1                        # far behind (stale clock or late start): skip, don't spam keys
                 continue
@@ -243,7 +254,7 @@ class Player:
                 # take at most a fifth of the gap, so fast jumps and streams still land.
                 start = plan[index - 1]['obj'].end_time if index else obj.time - preempt
                 start = max(start, obj.time - preempt)
-                arrive = min(obj.time, step['press']) - 6
+                arrive = min(obj.time, press_at) - 6
                 begin = start + min(self.lag, max(0.0, arrive - start) * 0.2)
                 k = 1.0 if now >= arrive else max(0.0, min(1.0, (now - begin) / max(1.0, arrive - begin)))
                 tx, ty = obj.x + step['dx'], obj.y + step['dy']
@@ -257,9 +268,9 @@ class Player:
             move(*self.field.screen(target[0] + shake[0], target[1] + shake[1]))
             # --- keys ---
             # Release on schedule, or early when the next note arrives (alternating like a real player).
-            if held and (now >= release_at or (held_done and now >= step['press'])):
+            if held and (now >= release_at or (held_done and now >= press_at)):
                 key(held, False); held = None
-            if not held and now >= step['press']:
+            if not held and now >= press_at:
                 alternate = 'x' if alternate == 'z' else 'z'
                 if not (step['miss'] and obj.kind == 'circle'):
                     key(alternate, True); held = alternate

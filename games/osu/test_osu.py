@@ -136,9 +136,35 @@ def test_precise_clock():
         time.sleep(0.01)
     error = st.clock() - (5000 + (time.perf_counter() - t0) * 1000)
     assert abs(error) < 12, error
-    # Consistently late hits move the clock forward (auto-sync).
+    # Consistently late hits move the clock forward (auto-sync). New hits are counted from the
+    # 300/100/50 counters, so learning keeps going even when tosu's error list is capped.
     st.update_precise({'currentTime': 9000, 'hitErrors': [30] * 10})
+    st.count_hits({'300': 10, '100': 0, '50': 0})
     assert st.auto_offset > 5, st.auto_offset
+    capped = [30] * 10                                   # list stays 10 long while hits keep coming
+    st.update_precise({'hitErrors': capped})
+    before = st.auto_offset
+    st.count_hits({'300': 20, '100': 0, '50': 0})
+    assert st.auto_offset > before, (before, st.auto_offset)
+    # Streams learn their own correction, separate from the general one.
+    st.dense = lambda: True
+    st.update_precise({'hitErrors': [-20] * 12})
+    st.count_hits({'300': 32, '100': 0, '50': 0})
+    assert st.stream_offset < -5 and st.auto_offset > 5, (st.stream_offset, st.auto_offset)
+
+
+def test_learned_per_map():
+    import service, tempfile, os as _os
+    service.Learned.FILE = _os.path.join(tempfile.mkdtemp(), 'learned.json')
+    memory, st = service.Learned(), service.GameState()
+    memory.start('Song [Insane] x1', st)
+    st.auto_offset, st.stream_offset = 12.0, -7.0
+    memory.save(st)
+    again, fresh = service.Learned(), service.GameState()          # next session
+    saved = again.start('Song [Insane] x1', fresh)
+    assert (fresh.auto_offset, fresh.stream_offset, saved['plays']) == (12.0, -7.0, 1)
+    other = service.GameState(); again.start('Other [Hard] x1.5', other)
+    assert (other.auto_offset, other.stream_offset) == (0.0, 0.0)
 
 
 def test_stale_preview_time():

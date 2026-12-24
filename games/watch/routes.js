@@ -1,4 +1,4 @@
-﻿// "Watch me play": Lia looks at screenshots of the game YOU are playing and reacts like a co-host.
+// "Watch me play": Lia looks at screenshots of the game YOU are playing and reacts like a co-host.
 // Read-only: nothing here sends input to any game. Screenshots are never stored; only the last
 // short description is kept in memory so she can talk about the match in normal chat.
 import { describeImage, validateImage } from '../../vision.js';

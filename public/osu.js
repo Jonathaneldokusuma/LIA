@@ -1,4 +1,4 @@
-﻿// Lia plays osu! (offline / unranked): controls, live events, spoken reactions.
+// Lia plays osu! (offline / unranked): controls, live events, spoken reactions.
 (() => {
   // Own sidebar page, like Arknights.
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/osu.css'; document.head.append(css);
@@ -19,15 +19,15 @@
     <label class="osu-safety"><input type="checkbox" id="osuOffline"><span><strong>Offline / no score submission.</strong> osu! bans accounts that submit bot scores. Sign out of osu! (or stay offline) before letting Lia play.</span></label>
     <p id="osuStatus" role="status"></p>
     <h3>Now playing</h3>
-    <p id="osuMap">â€”</p>
+    <p id="osuMap">—</p>
     <div class="osu-grid">
-      <div class="osu-stat"><small>Accuracy</small><strong id="osuAcc">â€“</strong></div>
-      <div class="osu-stat"><small>Combo</small><strong id="osuCombo">â€“</strong></div>
-      <div class="osu-stat"><small>Misses</small><strong id="osuMisses">â€“</strong></div>
-      <div class="osu-stat"><small>Mods</small><strong id="osuMods">â€“</strong></div>
+      <div class="osu-stat"><small>Accuracy</small><strong id="osuAcc">–</strong></div>
+      <div class="osu-stat"><small>Combo</small><strong id="osuCombo">–</strong></div>
+      <div class="osu-stat"><small>Misses</small><strong id="osuMisses">–</strong></div>
+      <div class="osu-stat"><small>Mods</small><strong id="osuMods">–</strong></div>
     </div>
     <h3>Setup</h3>
-    <ul class="osu-checks" id="osuChecks"><li>Checkingâ€¦</li></ul>
+    <ul class="osu-checks" id="osuChecks"><li>Checking…</li></ul>
     <h3>Lia's reactions</h3>
     <ol id="osuLog"></ol>`;
   document.querySelector('main').append(view);
@@ -77,9 +77,9 @@
       for (const event of events) {
         lastEvent = Math.max(lastEvent, event.id);
         if (event.type === 'error') status(event.message);
-        if (event.type === 'start') status(`Playing: ${event.title} [${event.version}] â€” press F10 to stop`);
-        if (event.type === 'miss') status(`Combo broken! ${event.misses} misses Â· ${Number(event.accuracy).toFixed(1)}%`);
-        if (event.type === 'result') status(`Finished: ${Number(event.accuracy).toFixed(2)}% Â· ${event.misses} misses Â· ${event.maxCombo}x`);
+        if (event.type === 'start') status(`Playing: ${event.title} [${event.version}] — press F10 to stop`);
+        if (event.type === 'miss') status(`Combo broken! ${event.misses} misses · ${Number(event.accuracy).toFixed(1)}%`);
+        if (event.type === 'result') status(`Finished: ${Number(event.accuracy).toFixed(2)}% · ${event.misses} misses · ${event.maxCombo}x`);
         react(event);
       }
       const now = await api('/status');
@@ -93,11 +93,11 @@
       status('Tick "offline / no score submission" first: bots on online scores get osu! accounts banned.');
       nav.click(); el('osuOffline').focus(); return;
     }
-    status('Starting osu! helperâ€¦');
+    status('Starting osu! helper…');
     try {
       const before = await api('/status');
       if (!before.connected) { status(before.error || 'Start tosu first, then osu!.'); return; }
-      if (!before.window) { status(before.minimized ? 'osu! is minimized â€” restore its window first.' : 'Open osu! first.'); return; }
+      if (!before.window) { status(before.minimized ? 'osu! is minimized — restore its window first.' : 'Open osu! first.'); return; }
       const result = await api('/play', {offline_confirmed:true, skill:el('osuSkill').value, keep:true});
       status(result.message);
       el('osuPlay').hidden = true; el('osuStop').hidden = false;
@@ -110,21 +110,21 @@
     try { await api('/stop', {}); } catch {}
     status('Lia stopped playing.'); el('osuPlay').hidden = false; el('osuStop').hidden = true;
   }
-  const check = (ok, text) => `<li><span class="${ok ? 'ok' : 'bad'}">${ok ? 'âœ“' : 'âœ—'}</span><span>${text}</span></li>`;
+  const check = (ok, text) => `<li><span class="${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'}</span><span>${text}</span></li>`;
   async function refresh() {
     try {
       const s = await api('/status');
       el('osuChecks').innerHTML = [
-        check(s.window, s.window ? 'osu! is open' : s.minimized ? 'osu! is minimized â€” restore its window' : 'Open osu! (stable or lazer)'),
-        check(s.connected, s.connected ? 'tosu connected (song timing)' : 'Start tosu â€” Lia reads the song time from it'),
+        check(s.window, s.window ? 'osu! is open' : s.minimized ? 'osu! is minimized — restore its window' : 'Open osu! (stable or lazer)'),
+        check(s.connected, s.connected ? 'tosu connected (song timing)' : 'Start tosu — Lia reads the song time from it'),
         check(el('osuOffline').checked, 'Offline / no score submission confirmed')
       ].join('');
-      el('osuMap').textContent = s.playing || s.active ? (s.map.trim() === '-  []' ? 'â€”' : s.map) : 'â€”';
-      el('osuAcc').textContent = s.playing ? Number(s.accuracy).toFixed(2) + '%' : 'â€“';
-      el('osuCombo').textContent = s.playing ? s.combo + 'x' : 'â€“';
-      el('osuMisses').textContent = s.playing ? s.misses : 'â€“';
+      el('osuMap').textContent = s.playing || s.active ? (s.map.trim() === '-  []' ? '—' : s.map) : '—';
+      el('osuAcc').textContent = s.playing ? Number(s.accuracy).toFixed(2) + '%' : '–';
+      el('osuCombo').textContent = s.playing ? s.combo + 'x' : '–';
+      el('osuMisses').textContent = s.playing ? s.misses : '–';
       el('osuMods').textContent = s.mods || 'NM';
-      if (s.playing) el('osuMap').textContent += `  Â·  timing: ${s.clock}, auto-sync ${s.syncOffset > 0 ? '+' : ''}${s.syncOffset} ms`;
+      if (s.playing) el('osuMap').textContent += `  ·  timing: ${s.clock}, learned timing ${s.syncOffset > 0 ? '+' : ''}${s.syncOffset} ms, streams ${s.streamOffset > 0 ? '+' : ''}${s.streamOffset ?? 0} ms`;
       el('osuPlay').hidden = s.active; el('osuStop').hidden = !s.active;
     } catch (error) { el('osuChecks').innerHTML = check(false, error.message); }
   }

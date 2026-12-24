@@ -21,6 +21,41 @@ TOSU = os.environ.get('LIA_TOSU_URL', 'ws://127.0.0.1:24050/ws')
 PLAYING = 2
 
 
+class Learned:
+    """Per-map memory of her timing corrections, so retries and later sessions start smarter."""
+    FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'learned.json')
+
+    def __init__(self):
+        try:
+            with open(self.FILE, encoding='utf-8') as file:
+                self.maps = json.load(file)
+        except (OSError, ValueError):
+            self.maps = {}
+        self.key = None
+
+    def start(self, key, game):
+        self.key = key
+        saved = self.maps.get(key, {})
+        game.auto_offset, game.stream_offset = saved.get('offset', 0.0), saved.get('stream', 0.0)
+        game.learning = f"remembered: timing {game.auto_offset:+.0f} ms, streams {game.stream_offset:+.0f} ms" if saved else ''
+        return saved
+
+    def save(self, game):
+        if not self.key:
+            return
+        entry = self.maps.get(self.key, {'plays': 0})
+        entry.update(offset=round(game.auto_offset, 1), stream=round(game.stream_offset, 1), plays=entry.get('plays', 0) + 1)
+        self.maps[self.key] = entry
+        try:
+            with open(self.FILE, 'w', encoding='utf-8') as file:
+                json.dump(self.maps, file, indent=1)
+        except OSError:
+            pass
+
+
+learned = Learned()
+
+
 class GameState:
     def __init__(self):
         self.lock = threading.Lock()
@@ -61,30 +96,63 @@ class GameState:
             current = data.get('menu', {}).get('bm', {}).get('time', {}).get('current')
             if current is not None:
                 self.add_time(current, False)
-            if not self.playing:
-                self.hit_errors, self.auto_offset, self.pending_errors = [], 0.0, []
+            if self.playing:
+                self.count_hits(data.get('gameplay', {}).get('hits', {}))
+            elif self.judged:
+                learned.save(self)                      # remember this map's corrections for next time
+                self.judged, self.pending, self.pending_stream = 0, [], []
 
     def update_precise(self, data):
         with self.lock:
             if isinstance(data.get('currentTime'), (int, float)):
                 self.add_time(data['currentTime'], True)
-            errors = data.get('hitErrors')
-            if isinstance(errors, list) and len(errors) > len(self.hit_errors):
-                fresh = errors[len(self.hit_errors):]
-                self.hit_errors = list(errors)
-                self.calibrate(fresh)
+            if isinstance(data.get('hitErrors'), list):
+                self.precise_errors = data['hitErrors']
 
-    def calibrate(self, fresh):
-        """Positive hit error = Lia tapped late, so her clock is behind: move it forward."""
-        # Only judge hits made *after* the last correction, otherwise the same error gets
-        # corrected again and again and the offset runs away (seen: -80 ms on NC+HR).
-        self.pending_errors = getattr(self, 'pending_errors', []) + [e for e in fresh if isinstance(e, (int, float)) and abs(e) < 200]
-        if len(self.pending_errors) >= 8:
-            recent = sorted(self.pending_errors)
-            median = recent[len(recent) // 2]
-            self.pending_errors = []
-            if abs(median) > 4:
+    # ---------------------------------------------------------------- learning from her hits
+    judged = 0
+    precise_errors = []
+    stream_offset = 0.0
+    dense = staticmethod(lambda: False)     # set by the player: is she in a stream right now?
+
+    def count_hits(self, hits):
+        """New judged hits = growth of the 300/100/50 counters, so learning never stalls even if
+        tosu's error list is capped or resets. Their errors are the newest entries of that list."""
+        try:
+            total = sum(int(hits.get(k) or 0) for k in ('300', '100', '50'))
+        except (TypeError, ValueError):
+            return
+        if total < self.judged:                 # retry: keep what she learned, recount from zero
+            self.judged = 0
+        new = total - self.judged
+        if new <= 0:
+            return
+        self.judged = total
+        errors = self.precise_errors or hits.get('hitErrorArray') or []
+        if len(errors) >= new:
+            self.calibrate(errors[-new:], self.dense())
+
+    def calibrate(self, fresh, dense=False):
+        """Positive hit error = Lia tapped late: move her earlier. Streams get their own correction
+        on top of the general one, because fast patterns are usually off in their own way."""
+        good = [e for e in fresh if isinstance(e, (int, float)) and abs(e) < 200]
+        if dense:
+            self.pending_stream = getattr(self, 'pending_stream', []) + good
+            if len(self.pending_stream) >= 12:
+                median = sorted(self.pending_stream)[len(self.pending_stream) // 2]
+                self.pending_stream = []
+                if abs(median) > 3:
+                    self.stream_offset = max(-40.0, min(40.0, self.stream_offset + median * 0.5))
+                    self.learning = f'streams {self.stream_offset:+.0f} ms'
+            return
+        self.pending = getattr(self, 'pending', []) + good
+        if len(self.pending) >= 8:
+            # Only hits made after the last correction count, or the offset runs away.
+            median = sorted(self.pending)[len(self.pending) // 2]
+            self.pending = []
+            if abs(median) > 3:
                 self.auto_offset = max(-60.0, min(60.0, self.auto_offset + median * 0.5))
+                self.learning = f'timing {self.auto_offset:+.0f} ms'
 
     def get(self, *keys, default=None):
         value = self.data
@@ -134,6 +202,8 @@ class GameState:
             'accuracy': self.get('gameplay', 'accuracy', default=0),
             'clock': 'precise 10 ms' if time.perf_counter() - self.precise_at < 1 else 'standard',
             'syncOffset': round(self.auto_offset, 1),
+            'streamOffset': round(self.stream_offset, 1),
+            'learned': getattr(self, 'learning', ''),
         }
 
 
@@ -239,10 +309,16 @@ def play_loop():
             if not window:
                 emit('error', {'message': 'osu! window not found.'}); time.sleep(2); continue
             the_map = the_map.with_mods(mods, mirror='MR' in acronyms)
+            # Same map + same speed = same corrections: pick up what she learned last time.
+            remembered = learned.start(f'{the_map.title} [{the_map.version}] x{state.rate:g}', state)
+            if remembered:
+                emit('learned', {'offset': remembered.get('offset', 0), 'stream': remembered.get('stream', 0), 'plays': remembered.get('plays', 0)})
             field = bot.Playfield(window)
             player = bot.Player(the_map, lambda: state.clock(session['offset']), field, session['skill'], on_event=emit,
                               alive=lambda: state.playing and session['active'])
             session['player'] = player
+            state.dense = player.in_stream
+            player.stream_bias = lambda: state.stream_offset
             player.run()
             # Wait until this play ends (results screen / quit) before arming for the next map.
             while session['active'] and state.playing:

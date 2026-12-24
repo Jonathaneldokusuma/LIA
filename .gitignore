@@ -37,3 +37,4 @@ public/vendor/
 voice/last-success.json
 
 *.rbxlx.lock
+games/osu/learned.json

@@ -26,7 +26,8 @@ const describe = e => ({
   start: `You just started playing the osu! map "${e.title}" [${e.version}], ${e.objects} notes.`,
   miss: `You just missed a note in osu! and broke your combo. Misses so far: ${e.misses}. Accuracy ${Number(e.accuracy).toFixed(1)}%.`,
   result: `You finished an osu! map: ${e.map}. Accuracy ${Number(e.accuracy).toFixed(2)}%, ${e.misses} misses, max combo ${e.maxCombo}.`,
-  retry: 'The map was restarted in osu!.',
+  retry: 'The map was restarted in osu!. You are adjusting your timing from the last attempt.',
+  learned: `You have played this exact osu! map ${e.plays} time(s) before and remember your timing fixes from last time (general ${e.offset} ms, streams ${e.stream} ms), so you expect to do better.`,
   quit: 'You quit the osu! map halfway.',
   stopped: 'You stopped playing osu!.',
   error: `osu! problem: ${e.message}`
