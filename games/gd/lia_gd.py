@@ -253,8 +253,8 @@ class Lia:
             choice = 0.9                                   # long jumps / flying: try other hold lengths more
         if near and choice < 0.45:                        # nudge one jump earlier/later
             i = self.rng.randrange(len(near))
-            t, hold = near[i]
-            near[i] = (max(self.cut, t + self.rng.choice((-1, 1)) * self.rng.uniform(0.015, 0.09)), hold)
+            t, hold, *route = near[i]
+            near[i] = (max(self.cut, t + self.rng.choice((-1, 1)) * self.rng.uniform(0.015, 0.09)), hold, *route)
         elif near and choice < 0.6:                       # drop one jump
             near.pop(self.rng.randrange(len(near)))
         elif choice < 0.8:                                # add a jump in the danger zone
@@ -270,8 +270,8 @@ class Lia:
                 near.append((self.rng.uniform(max(self.cut, m.reach - 0.35), m.reach), hold))
         elif near:                                        # hold one longer/shorter (ship, ball, orbs)
             i = self.rng.randrange(len(near))
-            t, hold = near[i]
-            near[i] = (t, max(0.03, min(1.5, hold * self.rng.choice((0.5, 0.7, 1.4, 2.0, 3.0)))))
+            t, hold, *route = near[i]
+            near[i] = (t, max(0.03, min(1.5, hold * self.rng.choice((0.5, 0.7, 1.4, 2.0, 3.0)))), *route)
         self.plan = sorted(keep + near)
         self.memory.attempts += 1
 
@@ -312,11 +312,13 @@ def run_bridge(level):
         pass
     position = os.path.getsize(events_file)       # only new events
     started, last_progress, last_mode = None, 0.0, 'cube'
+    done = []                                     # presses the game really made this attempt (with height)
 
     def write_plan():
         lia.new_attempt()
         with open(plan_file + '.tmp', 'w', encoding='utf-8') as f:
-            f.writelines(f'{t:.4f} {h:.4f}\n' for t, h in lia.plan)
+            # third number: her height when this press was learned (-1 = not known yet)
+            f.writelines(f'{p[0]:.4f} {p[1]:.4f} {p[2] if len(p) > 2 else -1:.1f}\n' for p in lia.plan)
         for _ in range(50):                       # the game may be reading it right now
             try:
                 os.replace(plan_file + '.tmp', plan_file)
@@ -341,6 +343,10 @@ def run_bridge(level):
                          best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
                     write_plan(); lia.memory.attempts -= 1
                 started = time.perf_counter()
+                done = []
+            elif kind == 'press':
+                at, hold, y = map(float, rest.split()[:3])
+                done.append((at, hold, y))
             elif kind == 'mode':
                 last_mode = rest.split()[1] if len(rest.split()) > 1 else last_mode
                 emit('mode', '', mode=last_mode)
@@ -348,7 +354,10 @@ def run_bridge(level):
                 parts = rest.split()
                 survived, lia.mode = float(parts[0]), parts[1]
                 percent = float(parts[2]) if len(parts) > 2 else 0.0
-                better = lia.finish(survived, [p for p in lia.plan if p[0] < survived])
+                # Remember what really happened on the route she took: presses skipped because
+                # they belong to another route stay in memory for that route.
+                other_routes = [p for p in lia.memory.best if len(p) > 2 and not any(abs(p[0] - d[0]) < 1e-3 for d in done)]
+                better = lia.finish(survived, sorted([p for p in done if p[0] < survived] + [p for p in other_routes if p[0] < survived]))
                 close = not better and lia.memory.reach - survived < 1.0 and survived > 3
                 emit('attempt', f"attempt {lia.memory.attempts}: died at {survived:.2f} s ({percent:.0f}%, {lia.mode})" + ('  new best!' if better else ''),
                      attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2),

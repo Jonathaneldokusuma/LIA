@@ -198,9 +198,12 @@ def test_bridge_learns_with_a_fake_mod():
             with open(events, 'a') as f:
                 f.write('start 123 Fake Level\n')
             time.sleep(0.02)
-            plan = [tuple(map(float, l.split())) for l in open(plan_file) if l.strip()]
+            plan = [tuple(map(float, l.split()))[:2] for l in open(plan_file) if l.strip()]
             died, mode = survive(plan)
             with open(events, 'a') as f:
+                for p in plan:                                # the real mod reports each press it makes
+                    if died is None or p[0] < died:
+                        f.write(f'press {p[0]:.4f} {p[1]:.4f} 100.0\n')
                 f.write(f'win 8.0\n' if died is None else f'death {died:.4f} {mode} {died * 10:.1f}\n')
             if died is None:
                 result['won'] = attempt + 1

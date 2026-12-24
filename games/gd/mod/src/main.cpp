@@ -8,6 +8,8 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -17,7 +19,7 @@
 using namespace geode::prelude;
 
 namespace {
-struct Press { double at; double hold; };
+struct Press { double at; double hold; double y; };   // y < 0: any height
 
 std::filesystem::path folder() {
     char const* base = std::getenv("LOCALAPPDATA");
@@ -35,8 +37,12 @@ void event(std::string const& line) {
 std::vector<Press> loadPlan() {
     std::vector<Press> plan;
     std::ifstream in(folder() / "plan.txt");
-    double at, hold;
-    while (in >> at >> hold) plan.push_back({at, hold});
+    std::string line;
+    while (std::getline(in, line)) {
+        double at = 0, hold = 0, y = -1;
+        int n = std::sscanf(line.c_str(), "%lf %lf %lf", &at, &hold, &y);
+        if (n >= 2) plan.push_back({at, hold, n >= 3 ? y : -1.0});
+    }
     return plan;
 }
 
@@ -89,11 +95,15 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
                 holding = false;
             }
             while (next < plan.size() && levelTime >= plan[next].at) {
+                auto const& p = plan[next++];
+                double y = play->m_player1 ? play->m_player1->getPositionY() : 0.0;
+                // A press learned on another route (a different height here) is not for this one.
+                if (p.y >= 0 && std::abs(y - p.y) > 45.0) continue;
                 if (holding) this->handleButton(false, 1, true);   // tap again
                 this->handleButton(true, 1, true);
                 holding = true;
-                releaseAt = plan[next].at + plan[next].hold;
-                ++next;
+                releaseAt = p.at + p.hold;
+                event(fmt::format("press {:.4f} {:.4f} {:.1f}", p.at, p.hold, y));
             }
             std::string mode = modeOf(play->m_player1);
             if (mode != lastMode) {
