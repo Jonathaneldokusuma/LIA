@@ -276,8 +276,28 @@ def test_switches_route_by_changing_an_earlier_hold():
     assert attempt < 60, attempt
 
 
+def test_finds_two_changes_to_hit_a_button():
+    """The button case: to get past 3.0 s she must BOTH shorten the long hold at 2.4 s (stay up)
+    AND do a long robot jump around 2.8-2.9 s (hit the button). Either one alone still dies."""
+    lia = lia_gd.Lia('button fake', random.Random(6))
+    lia.mode, lia.exact = 'robot', True
+    lia.memory.best, lia.memory.reach = [(1.0, 0.06), (2.4, 0.4)], 3.0
+    lia.memory.deaths = [3.0] * 120
+    for attempt in range(1, 600):
+        lia.new_attempt()
+        short = any(abs(p[0] - 2.4) < 0.01 and p[1] <= 0.16 for p in lia.plan)
+        button = any(2.78 <= p[0] <= 2.92 and p[1] >= 0.3 for p in lia.plan)
+        if short and button:
+            break
+        lia.finish(3.0, [p for p in lia.plan if p[0] < 3.0])
+    print('hit the button (two changes) in', attempt, 'attempts')
+    assert attempt < 599, attempt
+
+
 
 if __name__ == "__main__":
+    test_finds_two_changes_to_hit_a_button()
+    print("passed test_finds_two_changes_to_hit_a_button")
     test_switches_route_by_changing_an_earlier_hold()
     print("passed test_switches_route_by_changing_an_earlier_hold")
     test_finds_an_earlier_route_change()

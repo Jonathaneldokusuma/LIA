@@ -209,11 +209,12 @@ class Memory:
         self.attempts = int(data.get('attempts', 0))
         self.deaths = data.get('deaths', [])                  # recent death times, for her comments
         self.fingerprint = data.get('fingerprint')
+        self.highest = float(data.get('highest', 0.0))     # highest point reached (mod)
 
     def save(self):
         with open(self.file, 'w', encoding='utf-8') as f:
             json.dump({'best': self.best, 'reach': self.reach, 'attempts': self.attempts,
-                       'deaths': self.deaths[-400:], 'fingerprint': self.fingerprint}, f)
+                       'deaths': self.deaths[-400:], 'fingerprint': self.fingerprint, 'highest': self.highest}, f)
 
 
 class Lia:
@@ -268,8 +269,17 @@ class Lia:
         for p in [p for p in self.memory.best if reach - back <= p[0] < reach and p[0] > start]:
             route.append(('drop', p))
             route.extend(('hold', p, h) for h in holds + (0.6,) if abs(h - p[1]) > 0.02)
+        # Two changes at once (another route earlier AND a new jump later), e.g. jump up to hit
+        # a button: one-change-at-a-time search can never find these.
+        combos = []
+        if widen > 1:
+            late = [reach - 0.02 - i * 0.08 for i in range(6)]
+            for r in route:
+                for t in late:
+                    if t > r[1][0] + 0.05:
+                        combos.extend(('combo', r, t, h) for h in holds)
         # Stuck after the near search: the route is the likely mistake, so try those first.
-        out = route + out if widen > 1 else out + route
+        out = route + out + combos if widen > 1 else out + route
         out.append(('none',))                              # also: no press at all near the spot
         return out
 
@@ -298,6 +308,14 @@ class Lia:
             elif pick[0] == 'drop':
                 self.cut = pick[1][0]
                 self.plan = [p for p in best if p[0] < self.cut]          # and see what happens after
+            elif pick[0] == 'combo':                       # change an earlier press AND add a later one
+                change, t, h = pick[1], pick[2], pick[3]
+                old_p = change[1]
+                self.cut = old_p[0]
+                base = [p for p in best if p[0] < old_p[0]]
+                if change[0] == 'hold':
+                    base.append((old_p[0], change[2]))
+                self.plan = sorted(base + [(t, h)])
             else:                                          # same press, different hold (route)
                 old_p = pick[1]
                 self.cut = old_p[0]
@@ -423,10 +441,23 @@ def run_bridge(level):
                 parts = rest.split()
                 survived, lia.mode = float(parts[0]), parts[1]
                 percent = float(parts[2]) if len(parts) > 2 else 0.0
+                highest = float(parts[3]) if len(parts) > 3 else 0.0
                 # Remember what really happened on the route she took: presses skipped because
                 # they belong to another route stay in memory for that route.
                 other_routes = [p for p in lia.memory.best if len(p) > 2 and not any(abs(p[0] - d[0]) < 1e-3 for d in done)]
-                better = lia.finish(survived, sorted([p for p in done if p[0] < survived] + [p for p in other_routes if p[0] < survived]))
+                ran = sorted([p for p in done if p[0] < survived] + [p for p in other_routes if p[0] < survived])
+                better = lia.finish(survived, ran)
+                # Exploring: a run that got somewhere clearly higher than ever before near this
+                # spot (an upper route, a button to hit) becomes the run she works from, even if
+                # it didn't survive longer yet. That's how she finds paths that need two changes.
+                top = lia.memory.highest
+                if not better and highest > top + 40 and survived > lia.memory.reach - 0.6:
+                    lia.memory.highest = highest
+                    lia.memory.best = ran
+                    lia.queue_for = None                  # search fresh from the new route
+                    emit('explore', f'new route: reached height {highest:.0f}', height=round(highest))
+                elif better:
+                    lia.memory.highest = max(top, highest)
                 close = not better and lia.memory.reach - survived < 1.0 and survived > 3
                 emit('attempt', f"attempt {lia.memory.attempts}: died at {survived:.2f} s ({percent:.0f}%, {lia.mode})" + ('  new best!' if better else ''),
                      attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2),

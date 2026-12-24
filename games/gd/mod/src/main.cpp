@@ -65,12 +65,13 @@ size_t next = 0;
 double releaseAt = -1.0;
 bool holding = false;
 bool dead = false;
+double highest = 0.0;          // highest point this attempt (did she reach the upper route?)
 std::string lastMode;
 PlayLayer* current = nullptr;   // the level being played (a new one = a new level opened)
 }
 
 void startAttempt(PlayLayer* play) {
-    holding = false; dead = false; lastMode.clear();
+    holding = false; dead = false; lastMode.clear(); highest = 0.0;
     plan = loadPlan();
     // Practice mode respawns at a checkpoint: start from there, and skip the presses that
     // belong before it (they'd all fire at once otherwise).
@@ -111,6 +112,7 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
                 releaseAt = p.at + p.hold;
                 event(fmt::format("press {:.4f} {:.4f} {:.1f}", p.at, p.hold, y));
             }
+            if (play->m_player1) highest = std::max(highest, (double)play->m_player1->getPositionY());
             std::string mode = modeOf(play->m_player1);
             if (mode != lastMode) {
                 lastMode = mode;
@@ -132,7 +134,7 @@ class $modify(LiaPlayLayer, PlayLayer) {
         if (object == m_anticheatSpike || dead || !m_player1 || !m_player1->m_isDead) return;
         dead = true;
         if (holding) { this->handleButton(false, 1, true); holding = false; }
-        event(fmt::format("death {:.4f} {} {:.2f}", levelTime, modeOf(m_player1), this->getCurrentPercent()));
+        event(fmt::format("death {:.4f} {} {:.2f} {:.1f}", levelTime, modeOf(m_player1), this->getCurrentPercent(), highest));
     }
 
     void levelComplete() {
