@@ -10,6 +10,7 @@
     <div class="section-heading"><div><span class="eyebrow">LIA PLAYS</span><h2>Geometry Dash</h2></div></div>
     <div class="osu-toolbar">
       <label>Level <input id="gdLevel" type="text" maxlength="80" placeholder="optional — she recognises it"></label>
+      <label title="If she presses but nothing happens in the game, try the other one">Jump with <select id="gdJump"><option value="space">Space</option><option value="click">Mouse click</option></select></label>
       <button id="gdPlay" type="button"><i data-lucide="play"></i>Let Lia practise</button>
       <button id="gdStop" type="button" hidden><i data-lucide="square"></i>Stop (F10)</button>
     </div>
@@ -26,6 +27,8 @@
   document.querySelector('main').append(view);
   const el = id => document.getElementById(id);
   el('gdLevel').value = localStorage.getItem('lia-gd-level') || '';
+  el('gdJump').value = localStorage.getItem('lia-gd-jump') || 'space';
+  el('gdJump').onchange = () => localStorage.setItem('lia-gd-jump', el('gdJump').value);
   nav.onclick = () => {
     document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item === nav));
     document.querySelectorAll('.view').forEach(item => item.classList.toggle('active-view', item === view));
@@ -109,7 +112,7 @@
     const level = el('gdLevel').value.trim();
     localStorage.setItem('lia-gd-level', level);
     try {
-      await api('/play', {level});
+      await api('/play', {level, jump: el('gdJump').value});
       status('Starting…');
       if (!poll) poll = setInterval(pollEvents, 700);
       refresh();

@@ -15,10 +15,10 @@ function push(event) {
   events.splice(0, Math.max(0, events.length - 200));
 }
 
-function start(name) {
+function start(name, jump) {
   if (child && child.exitCode == null) return;
   level = name;
-  child = spawn(PYTHON, ['-u', path.join(here, 'lia_gd.py'), '--events', '--level', name], {cwd: here, windowsHide: true});
+  child = spawn(PYTHON, ['-u', path.join(here, 'lia_gd.py'), '--events', '--jump', jump === 'click' ? 'click' : 'space', '--level', name], {cwd: here, windowsHide: true});
   let buffer = '';
   child.stdout.on('data', chunk => {
     buffer += chunk;
@@ -72,7 +72,7 @@ export async function gdRoute(req, res, {model, persona}) {
     if (route === '/play' && req.method === 'POST') {
       const name = String(data.level || '').trim().slice(0, 80);
       if (!fs.existsSync(PYTHON)) return send(503, {error: 'Python venv missing (games/osu/venv).'}), true;
-      start(name);
+      start(name, data.jump);
       return send(200, {ok: true}), true;
     }
     if (route === '/stop' && req.method === 'POST') { stop(); return send(200, {ok: true}), true; }

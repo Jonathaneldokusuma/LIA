@@ -55,16 +55,30 @@ class KEYBDINPUT(ctypes.Structure):
                 ('time', wintypes.DWORD), ('dwExtraInfo', ctypes.POINTER(wintypes.ULONG))]
 
 
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [('dx', wintypes.LONG), ('dy', wintypes.LONG), ('mouseData', wintypes.DWORD),
+                ('dwFlags', wintypes.DWORD), ('time', wintypes.DWORD), ('dwExtraInfo', ctypes.POINTER(wintypes.ULONG))]
+
+
 class INPUT(ctypes.Structure):
     class _U(ctypes.Union):
-        _fields_ = [('ki', KEYBDINPUT), ('padding', ctypes.c_byte * 32)]
+        _fields_ = [('ki', KEYBDINPUT), ('mi', MOUSEINPUT), ('padding', ctypes.c_byte * 32)]
     _anonymous_ = ('u',)
     _fields_ = [('type', wintypes.DWORD), ('u', _U)]
 
 
+JUMP = 'space'      # or 'click' (left mouse button), set by --jump
+
+
 def space(down):
-    event = INPUT(type=1)
-    event.ki = KEYBDINPUT(0, SPACE, 0x0008 | (0 if down else 0x0002), 0, None)
+    """Jump key down/up. A normal virtual-key Space (some games ignore scancode-only input),
+    or a left click, which Geometry Dash also takes as jump."""
+    if JUMP == 'click':
+        event = INPUT(type=0)
+        event.mi = MOUSEINPUT(0, 0, 0, 0x0002 if down else 0x0004, 0, None)
+    else:
+        event = INPUT(type=1)
+        event.ki = KEYBDINPUT(0x20, SPACE, 0 if down else 0x0002, 0, None)
     user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
 
 
@@ -165,7 +179,7 @@ def fingerprint(g):
 
 def recognise(print_):
     """Name of the saved level whose opening looks like this one, or None."""
-    best, name = 14.0, None                   # mean block difference; the 'Attempt N' text barely moves it
+    best, name = 20.0, None                   # mean block difference; the 'Attempt N' text barely moves it
     for file in os.listdir(MEMORY) if os.path.isdir(MEMORY) else []:
         try:
             with open(os.path.join(MEMORY, file), encoding='utf-8') as f:
@@ -213,6 +227,10 @@ class Lia:
         """No level name typed: recognise the level by how its start looks, or start a new memory."""
         print_ = fingerprint(frame)
         known = recognise(print_)
+        if known == self.memory.name or (not known and self.memory.fingerprint):
+            # Same level as before (or a slightly different-looking restart): keep going,
+            # don't reload (that lost the attempt count) and don't split it into a 'new' level.
+            return self.memory.name, True
         name = known
         if not name:                              # never reuse a name: that would overwrite a level
             name, n = time.strftime('Level %Y-%m-%d %H.%M'), 2
@@ -251,6 +269,15 @@ class Lia:
         improved = survived > m.reach + 0.02
         if improved:
             m.best, m.reach = pressed, survived
+        # Replaying her best should get her to where she changes things. If she keeps dying well
+        # before that, the "best" can't be repeated (a fluke, a mis-seen restart, a different
+        # setting): trust what really happens and practise from there instead.
+        self.early = getattr(self, 'early', 0) + 1 if survived < self.cut - 0.5 else 0
+        if self.early >= 6:
+            recent = sorted(m.deaths[-6:])
+            m.reach = recent[len(recent) // 2]
+            m.best = [p for p in m.best if p[0] < m.reach]
+            self.early = 0
         m.save()
         return improved
 
@@ -394,9 +421,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Lia practises a Geometry Dash level.')
     parser.add_argument('--level', default='level', help='name to remember this level by')
     parser.add_argument('--player-x', type=float, default=0.30, help="her icon's x position, fraction of the window width")
+    parser.add_argument('--jump', choices=('space', 'click'), default='space', help='how she jumps')
     parser.add_argument('--events', action='store_true', help='print JSON events (used by the Lia app)')
     args = parser.parse_args()
     EVENTS = args.events
+    JUMP = args.jump
     if sys.platform != 'win32':
         sys.exit('Windows only.')
     run(args.level, args.player_x)

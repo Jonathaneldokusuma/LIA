@@ -104,7 +104,18 @@ def test_sees_attempts_in_a_fake_game():
         assert abs(got - want) < 0.3, (got, want)
 
 
+def test_drops_a_best_it_cannot_repeat():
+    lia = lia_gd.Lia('fluke', random.Random(2))
+    lia.memory.best, lia.memory.reach = [(1.0, 0.06), (9.0, 0.06)], 13.3     # bogus best
+    for _ in range(6):
+        lia.new_attempt()
+        lia.finish(2.7, [])                                  # really dies at 2.7 s every time
+    assert lia.memory.reach < 3, lia.memory.reach
+
+
 if __name__ == '__main__':
+    test_drops_a_best_it_cannot_repeat()
+    print('passed test_drops_a_best_it_cannot_repeat')
     test_sees_attempts_in_a_fake_game()
     print('passed test_sees_attempts_in_a_fake_game')
     test_practice_beats_level()
