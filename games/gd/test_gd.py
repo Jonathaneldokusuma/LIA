@@ -37,6 +37,28 @@ def test_practice_beats_level():
     assert again.memory.reach == lia.memory.reach and again.memory.best
 
 
+def test_recognises_levels():
+    rng = random.Random(5)
+    W, H = lia_gd.Eyes.W, lia_gd.Eyes.H
+    def level():                                               # big shapes, like a real opening screen
+        tiles = [[rng.randrange(256) for _ in range(8)] for _ in range(5)]
+        return [tiles[y * 5 // H][x * 8 // W] for y in range(H) for x in range(W)]
+    level_a, level_b = level(), level()
+    first = lia_gd.Lia('unnamed')
+    name, known = first.identify(level_a)
+    assert not known
+    again = [min(255, v + 6) for v in level_a]                  # same opening, a bit brighter
+    for y in range(20, 26):                                     # + the "Attempt 37" text
+        for x in range(30, 60):
+            again[y * W + x] = 255
+    name2, known2 = lia_gd.Lia('unnamed').identify(again)
+    assert known2 and name2 == name, (name, name2)
+    name3, known3 = lia_gd.Lia('unnamed').identify(level_b)
+    assert not known3
+
+
 if __name__ == '__main__':
     test_practice_beats_level()
     print('passed test_practice_beats_level')
+    test_recognises_levels()
+    print('passed test_recognises_levels')

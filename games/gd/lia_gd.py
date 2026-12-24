@@ -156,10 +156,34 @@ class Sight:
         return hits / max(1, total)
 
 
+def fingerprint(g):
+    """How the level's opening looks: 16x9 block averages of the grayscale frame."""
+    W, bw, bh = Eyes.W, Eyes.W // 16, Eyes.H // 9
+    return [sum(g[(by * bh + y) * W + bx * bw + x] for y in range(bh) for x in range(bw)) // (bw * bh)
+            for by in range(9) for bx in range(16)]
+
+
+def recognise(print_):
+    """Name of the saved level whose opening looks like this one, or None."""
+    best, name = 14.0, None                   # mean block difference; the 'Attempt N' text barely moves it
+    for file in os.listdir(MEMORY) if os.path.isdir(MEMORY) else []:
+        try:
+            with open(os.path.join(MEMORY, file), encoding='utf-8') as f:
+                known = json.load(f).get('fingerprint')
+        except (OSError, ValueError):
+            continue
+        if known and len(known) == len(print_):
+            d = sum(abs(a - b) for a, b in zip(known, print_)) / len(known)
+            if d < best:
+                best, name = d, file[:-5]
+    return name
+
+
 class Memory:
     def __init__(self, level):
         os.makedirs(MEMORY, exist_ok=True)
-        safe = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in level).strip() or 'level'
+        self.name = level
+        safe = ''.join(c if c.isalnum() or c in ' -_.()' else '_' for c in level).strip() or 'level'
         self.file = os.path.join(MEMORY, safe + '.json')
         try:
             with open(self.file, encoding='utf-8') as f:
@@ -170,11 +194,12 @@ class Memory:
         self.reach = float(data.get('reach', 0.0))            # furthest seconds survived
         self.attempts = int(data.get('attempts', 0))
         self.deaths = data.get('deaths', [])                  # recent death times, for her comments
+        self.fingerprint = data.get('fingerprint')
 
     def save(self):
         with open(self.file, 'w', encoding='utf-8') as f:
             json.dump({'best': self.best, 'reach': self.reach, 'attempts': self.attempts,
-                       'deaths': self.deaths[-50:]}, f)
+                       'deaths': self.deaths[-50:], 'fingerprint': self.fingerprint}, f)
 
 
 class Lia:
@@ -183,6 +208,20 @@ class Lia:
         self.rng = rng or random.Random()
         self.sight = Sight()
         self.plan, self.cut = [], 0.0
+
+    def identify(self, frame):
+        """No level name typed: recognise the level by how its start looks, or start a new memory."""
+        print_ = fingerprint(frame)
+        known = recognise(print_)
+        name = known
+        if not name:                              # never reuse a name: that would overwrite a level
+            name, n = time.strftime('Level %Y-%m-%d %H.%M'), 2
+            while os.path.exists(os.path.join(MEMORY, name + '.json')):
+                name, n = time.strftime('Level %Y-%m-%d %H.%M') + f' ({n})', n + 1
+        self.memory = Memory(name)
+        self.memory.fingerprint = self.memory.fingerprint or print_
+        self.memory.save()
+        return name, bool(known)
 
     def new_attempt(self):
         """Replay the best run up to shortly before where it ended, then try something different."""
@@ -217,10 +256,15 @@ class Lia:
 
 
 def run(level, player_x):
-    lia = Lia(level)
+    auto = not level.strip()                 # no name typed: she recognises the level herself
+    lia = Lia(level or 'unnamed')
     lia.sight = Sight(player_x)
     eyes = Eyes()
-    emit('ready', f"Lia: let's practise {level}! Best so far: {lia.memory.reach:.1f} s after {lia.memory.attempts} attempts.\n"
+    if auto:
+        emit('ready', "Lia: open any level, I'll recognise it by how it starts. F10 stops me.",
+             level='', best=0, attempts=0)
+    else:
+        emit('ready', f"Lia: let's practise {level}! Best so far: {lia.memory.reach:.1f} s after {lia.memory.attempts} attempts.\n"
          'Open the level in Geometry Dash (keep its window in front). F10 stops me.',
          level=level, best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
     if os.path.exists(STOP_FILE):
@@ -230,6 +274,7 @@ def run(level, player_x):
     start, pressed, held_until, holding = None, [], 0.0, False
     vision_cooldown = 0.0
     plan_i = 0
+    looked = True
     while not stop_pressed():
         if time.perf_counter() - checked > 0.25:
             checked = time.perf_counter()
@@ -256,6 +301,7 @@ def run(level, player_x):
                          attempt=lia.memory.attempts, died=round(survived, 2), best=round(lia.memory.reach, 2), improved=better)
                 lia.new_attempt()
                 start, pressed, plan_i, vision_cooldown = now, [], 0, 0.0
+                looked = not auto
                 if holding:
                     space(False); holding = False
             if change < 1.2:
@@ -267,6 +313,15 @@ def run(level, player_x):
             time.sleep(0.004)
             continue
         t = now - start
+        if not looked and t > 0.3:                # the opening is on screen: which level is this?
+            looked = True
+            before = lia.memory.name
+            name_, known = lia.identify(frame)
+            if name_ != before:
+                lia.new_attempt(); lia.memory.attempts -= 1   # rebuild the plan from this level's memory
+                plan_i = sum(1 for p in lia.plan if p[0] < t)
+                emit('level', ('I remember this one: ' if known else 'New level, saving it as: ') + name_,
+                     level=name_, known=known, best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
         # Release a held jump on time.
         if holding and t >= held_until:
             space(False); holding = False

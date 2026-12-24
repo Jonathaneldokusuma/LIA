@@ -9,11 +9,11 @@
   view.innerHTML = `
     <div class="section-heading"><div><span class="eyebrow">LIA PLAYS</span><h2>Geometry Dash</h2></div></div>
     <div class="osu-toolbar">
-      <label>Level <input id="gdLevel" type="text" maxlength="80" placeholder="e.g. Stereo Madness"></label>
+      <label>Level <input id="gdLevel" type="text" maxlength="80" placeholder="optional — she recognises it"></label>
       <button id="gdPlay" type="button"><i data-lucide="play"></i>Let Lia practise</button>
       <button id="gdStop" type="button" hidden><i data-lucide="square"></i>Stop (F10)</button>
     </div>
-    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level by the name you type. Don't use her runs for leaderboards or verifying levels.</span></p>
+    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level, by its name if you type one, or by how it starts if you don't. Don't use her runs for leaderboards or verifying levels.</span></p>
     <p id="gdStatus" role="status"></p>
     <div class="osu-grid">
       <div class="osu-stat"><small>Attempt</small><strong id="gdAttempt">–</strong></div>
@@ -67,7 +67,8 @@
     try {
       for (const event of await api('/events?since=' + lastEvent)) {
         lastEvent = Math.max(lastEvent, event.id);
-        if (event.type === 'ready') { status(`Practising ${event.level}. Open it in Geometry Dash — F10 stops her.`); el('gdBest').textContent = event.best + ' s'; }
+        if (event.type === 'ready') { status(event.level ? `Practising ${event.level}. Open it in Geometry Dash — F10 stops her.` : 'Open any level in Geometry Dash, she will recognise it. F10 stops her.'); el('gdBest').textContent = event.best + ' s'; }
+        if (event.type === 'level') { status((event.known ? 'She remembers this level: ' : 'New level, saved as: ') + event.level); el('gdBest').textContent = event.best + ' s'; el('gdAttempt').textContent = event.attempts || '–'; }
         if (event.type === 'attempt') {
           el('gdAttempt').textContent = event.attempt;
           el('gdDied').textContent = event.died + ' s';
@@ -94,7 +95,6 @@
 
   el('gdPlay').onclick = async () => {
     const level = el('gdLevel').value.trim();
-    if (!level) { status('Type the level name first, so she can remember it.'); el('gdLevel').focus(); return; }
     localStorage.setItem('lia-gd-level', level);
     try {
       await api('/play', {level});

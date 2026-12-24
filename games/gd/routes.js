@@ -23,7 +23,9 @@ function start(name) {
   child.stdout.on('data', chunk => {
     buffer += chunk;
     const lines = buffer.split('\n'); buffer = lines.pop();
-    for (const line of lines) { try { push(JSON.parse(line)); } catch {} }
+    for (const line of lines) {
+      try { const event = JSON.parse(line); if (event.type === 'level') level = event.level; push(event); } catch {}
+    }
   });
   child.stderr.on('data', chunk => { const message = String(chunk).trim().split('\n').pop(); if (message) push({type: 'error', message}); });
   child.on('exit', code => { if (code) push({type: 'error', message: `Geometry Dash helper stopped (code ${code}).`}); child = undefined; });
@@ -38,7 +40,12 @@ function stop() {
 }
 
 const describe = e => ({
-  ready: `You are about to practise the Geometry Dash level "${e.level}". Your best so far: ${e.best} seconds after ${e.attempts} attempts.`,
+  level: e.known
+    ? `You recognised the Geometry Dash level on screen: you've practised it before (${e.attempts} attempts, best ${e.best} seconds).`
+    : 'You are starting a Geometry Dash level you have never practised before.',
+  ready: e.level
+    ? `You are about to practise the Geometry Dash level "${e.level}". Your best so far: ${e.best} seconds after ${e.attempts} attempts.`
+    : 'You are about to play Geometry Dash. Any level the user opens, you will recognise it if you practised it before.',
   attempt: e.improved
     ? `You died in Geometry Dash at ${e.died} seconds, but that is your NEW BEST on this level (attempt ${e.attempt}).`
     : `You died in Geometry Dash at ${e.died} seconds on attempt ${e.attempt}. Your best is ${e.best} seconds.`,
@@ -59,7 +66,6 @@ export async function gdRoute(req, res, {model, persona}) {
     const data = body ? JSON.parse(body) : {};
     if (route === '/play' && req.method === 'POST') {
       const name = String(data.level || '').trim().slice(0, 80);
-      if (!name) return send(400, {error: 'Type the level name first.'}), true;
       if (!fs.existsSync(PYTHON)) return send(503, {error: 'Python venv missing (games/osu/venv).'}), true;
       start(name);
       return send(200, {ok: true}), true;
