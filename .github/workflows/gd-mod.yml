@@ -28,6 +28,16 @@ jobs:
 
       # Put the result (the .geode file, or the error) on the gd-mod-build branch, so it can be
       # fetched with plain git, no GitHub login needed.
+      - name: Keep the compiler output if it failed
+        if: steps.build.outcome == 'failure'
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p out
+          env | grep -i geode > out/build.log || true
+          cmake -B logbuild -S games/gd/mod -A x64 >> out/build.log 2>&1 || true
+          cmake --build logbuild --config RelWithDebInfo >> out/build.log 2>&1 || true
+
       - name: Publish result
         shell: bash
         run: |
