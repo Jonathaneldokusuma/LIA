@@ -213,7 +213,7 @@ class Memory:
     def save(self):
         with open(self.file, 'w', encoding='utf-8') as f:
             json.dump({'best': self.best, 'reach': self.reach, 'attempts': self.attempts,
-                       'deaths': self.deaths[-50:], 'fingerprint': self.fingerprint}, f)
+                       'deaths': self.deaths[-400:], 'fingerprint': self.fingerprint}, f)
 
 
 class Lia:
@@ -275,8 +275,11 @@ class Lia:
         m = self.memory
         spot = (round(m.reach, 1), self.mode)
         if getattr(self, 'queue_for', None) != spot:
-            self.queue_for, self.widen = spot, 1
-            self.queue = self.candidates()
+            # Already died here a lot (in earlier sessions too)? The near fixes were tried: start
+            # further back right away instead of repeating them after every restart.
+            here = sum(1 for d in m.deaths if abs(d - m.reach) < 0.15)
+            self.queue_for, self.widen = spot, min(4, 1 + here // 40)
+            self.queue = self.candidates(self.widen)
         if not self.queue and self.widen < 4:             # nothing near worked: look further back
             self.widen += 1
             self.queue = self.candidates(self.widen)
