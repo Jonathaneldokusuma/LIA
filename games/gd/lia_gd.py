@@ -210,11 +210,12 @@ class Memory:
         self.deaths = data.get('deaths', [])                  # recent death times, for her comments
         self.fingerprint = data.get('fingerprint')
         self.highest = float(data.get('highest', 0.0))     # highest point reached (mod)
+        self.search = data.get('search', {})               # spot -> how far back she has searched
 
     def save(self):
         with open(self.file, 'w', encoding='utf-8') as f:
             json.dump({'best': self.best, 'reach': self.reach, 'attempts': self.attempts,
-                       'deaths': self.deaths[-400:], 'fingerprint': self.fingerprint, 'highest': self.highest}, f)
+                       'deaths': self.deaths[-400:], 'fingerprint': self.fingerprint, 'highest': self.highest, 'search': self.search}, f)
 
 
 class Lia:
@@ -259,6 +260,8 @@ class Lia:
             holds, back = (0.06,), 0.45
         near_back = back * (widen - 1)                     # already searched in earlier rounds
         back *= widen
+        if widen >= 3 and start > 0:                       # practice: everything since the checkpoint
+            back = max(back, reach - start)
         step = 0.04 if widen == 1 else 0.06
         times = [reach - 0.02 - near_back - i * step for i in range(int((back - near_back) / step))]
         out = [('add', t, h) for t in times for h in holds if t > start]
@@ -291,10 +294,13 @@ class Lia:
             # Already died here a lot (in earlier sessions too)? The near fixes were tried: start
             # further back right away instead of repeating them after every restart.
             here = sum(1 for d in m.deaths if abs(d - m.reach) < 0.15)
-            self.queue_for, self.widen = spot, min(4, 1 + here // 40)
+            saved = int(m.search.get(f'{spot[0]} {spot[1]}', 1))   # survives restarts
+            self.queue_for, self.widen = spot, min(4, max(saved, 1 + here // 40))
             self.queue = self.candidates(self.widen)
         if not self.queue and self.widen < 4:             # nothing near worked: look further back
             self.widen += 1
+            m.search[f'{spot[0]} {spot[1]}'] = self.widen
+            m.save()
             self.queue = self.candidates(self.widen)
         if self.queue:
             pick = self.queue.pop(0)
