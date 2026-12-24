@@ -255,7 +255,8 @@ class Lia:
         elif near and choice < 0.6:                       # drop one jump
             near.pop(self.rng.randrange(len(near)))
         elif choice < 0.8:                                # add a jump in the danger zone
-            near.append((self.rng.uniform(self.cut, m.reach + 0.05), 0.06))
+            # the jump that saves her is nearly always just before where she died
+            near.append((self.rng.uniform(max(self.cut, m.reach - 0.35), m.reach), 0.06))
         elif near:                                        # hold one longer/shorter (ship, ball, orbs)
             i = self.rng.randrange(len(near))
             t, hold = near[i]
@@ -304,6 +305,8 @@ def run(level, player_x):
     looked = True
     moves, dark_at, lit_at, last_still, last_moving, fp_checked = [0.0], -9.0, time.perf_counter(), -9.0, 0.0, 0.0
     opening, looked_at, said = None, 0.0, 0
+    dangers = []
+    start_frame = None
     while not stop_pressed():
         if time.perf_counter() - checked > 0.25:
             checked = time.perf_counter()
@@ -341,20 +344,21 @@ def run(level, player_x):
         elif t > 0.8:
             # Death: the camera stops, then the level snaps back to its start (a cut),
             # or the frame simply looks like the level's opening again.
-            if change > max(14, typical * 2) and frozen_for > 0.3 and bright > 30:
+            # (A frozen camera already says "dead"; the snap back only has to be a clear change.)
+            if frozen_for > 0.3 and change > 10 and bright > 30:
                 reason = 'cut'
-            elif opening and t > 1.3 and now - fp_checked > 0.05:
-                fp_checked = now
-                if sum(abs(a - b) for a, b in zip(fingerprint(frame), opening)) / len(opening) < 9:
-                    reason = 'opening'
+            # The restart frame is identical every attempt (only the small "Attempt N" text
+            # changes), so seeing it again marks the restart to the exact frame.
+            elif start_frame and t > 1.3 and difference(frame, start_frame) < max(3.0, typical * 0.3):
+                reason = 'restart'
             if now - lit_at > 0.4:
                 reason = 'left'                   # dark screen: back to the menu
         if now - looked_at > 3:                   # what she sees, for the page (helps tuning)
             looked_at = now
             emit('look', '', bright=round(bright), change=round(typical, 1), playing=start is not None, t=round(t, 1))
         if reason and start is not None:
-            # 'opening' is seen 0.35 s into the new attempt; GD waits ~1 s after a death before restarting.
-            survived = (now - frozen_for - start) if reason == 'cut' else t - 1.0 - (0.35 if reason == 'opening' else 0)
+            # Died when the camera froze; without a clear freeze, GD restarts ~1 s after a death.
+            survived = (now - frozen_for - start) if frozen_for > 0.3 else t - 1.0
             if reason == 'left':                 # went dark ~1 s after the death
                 survived = lit_at - start - 1.0
             survived = max(0.0, min(survived, t))
@@ -369,7 +373,11 @@ def run(level, player_x):
                 continue
         if reason:
             lia.new_attempt()
-            start, pressed, plan_i, vision_cooldown, said = now - (0.35 if reason == 'opening' else 0), [], 0, 0.0, 0
+            # Exact timing matters more than anything: her remembered jumps are replayed against
+            # this moment, so it must be the same point in the level every attempt.
+            start, pressed, plan_i, vision_cooldown, said = now, [], 0, 0.0, 0
+            if reason in ('cut', 'restart'):
+                start_frame = frame
             looked = not auto
         if start is None:
             time.sleep(0.004)
@@ -397,14 +405,22 @@ def run(level, player_x):
         if plan_i < len(lia.plan) and t >= lia.plan[plan_i][0]:
             at, hold = lia.plan[plan_i]
             plan_i += 1
-            if not holding:
-                space(True); holding = True
-            held_until = max(held_until, at + hold)
+            if holding:                          # still down from the last jump: tap again
+                space(False)
+            space(True); holding = True
+            held_until = at + hold
             pressed.append((round(at, 3), hold))
-        # 2) Past the practised part: react to what she sees.
-        elif t > lia.cut + 0.05 and t > vision_cooldown and not holding:
+        # 2) New ground, past anywhere she has died before: react to what she sees.
+        #    Where she already died, only memory plays, so the one jump she changed after
+        #    that death really decides the outcome (her eyes used to override it).
+        elif t > lia.memory.reach + 0.3 and t > vision_cooldown and not holding:
             g = lia.sight.ground(frame)
-            if lia.sight.danger(frame, g) > 0.18:
+            seen = lia.sight.danger(frame, g)
+            dangers.append(seen); del dangers[:-120]
+            usual = sorted(dangers)[len(dangers) // 2]
+            # Jump only when the lane ahead looks clearly unusual for this level, not on
+            # the background she sees all the time.
+            if len(dangers) > 20 and seen > usual * 1.8 + 0.08:
                 space(True); holding = True
                 held_until = t + 0.06
                 pressed.append((round(t, 3), 0.06))

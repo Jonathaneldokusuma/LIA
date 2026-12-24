@@ -4,6 +4,7 @@ import random
 import tempfile
 
 import lia_gd
+LIMIT = 400
 
 lia_gd.MEMORY = tempfile.mkdtemp()
 
@@ -113,7 +114,64 @@ def test_drops_a_best_it_cannot_repeat():
     assert lia.memory.reach < 3, lia.memory.reach
 
 
+def test_learns_in_a_fake_game_that_reacts():
+    """Full loop: noisy screen (her eyes fire at junk), obstacles that need a jump in a 60 ms
+    window, death = freeze 1 s then snap back. She must get further and further."""
+    W, H = lia_gd.Eyes.W, lia_gd.Eyes.H
+    rng = random.Random(4)
+    strip = [rng.randrange(40, 220) for _ in range(20000)]
+    windows = [(1.2 + i * 0.9, 1.26 + i * 0.9) for i in range(8)]      # level is ~8.5 s long
+    clock, state = [0.0], {'start': 2.0, 'presses': [], 'dead_at': None, 'deaths': []}
+
+    def alive_until(presses):
+        for a, b in windows:
+            if not any(a <= p <= b for p in presses):
+                return b + 0.02
+        return 1e9
+
+    class FakeEyes:
+        W, H = lia_gd.Eyes.W, lia_gd.Eyes.H
+
+        def look(self, region):
+            now = clock[0]
+            if now < 2.0:
+                return [5] * (W * H)                                    # black, then the level fades in
+            lt = now - state['start']
+            if state['dead_at'] is None and lt >= alive_until(state['presses']):
+                state['dead_at'] = lt; state['deaths'].append(round(lt, 2))
+            if state['dead_at'] is not None:
+                if lt > state['dead_at'] + 1.0:                         # GD restarts the level
+                    state.update(start=now, presses=[], dead_at=None); lt = 0.0
+                else:
+                    lt = state['dead_at']                              # frozen on the death
+            x = int(lt * 60)
+            return [strip[(x + c) % 20000] for _ in range(H) for c in range(W)]
+
+    def space(down):
+        if down and state['dead_at'] is None:
+            state['presses'].append(clock[0] - state['start'])
+
+    real = (lia_gd.foreground, lia_gd.Eyes, lia_gd.time.perf_counter, lia_gd.time.sleep, lia_gd.space, lia_gd.stop_pressed, lia_gd.emit)
+    lia_gd.foreground = lambda: ('geometrydash.exe', (0, 0, 1280, 720))
+    lia_gd.Eyes = FakeEyes
+    lia_gd.time.perf_counter = lambda: clock[0]
+    lia_gd.time.sleep = lambda s: clock.__setitem__(0, clock[0] + 0.004)
+    lia_gd.space = space
+    lia_gd.stop_pressed = lambda: clock[0] > 2400 or len(state["deaths"]) > LIMIT
+    lia_gd.emit = lambda kind, text='', **data: None
+    try:
+        lia_gd.run('reacting fake', 0.3)
+    finally:
+        (lia_gd.foreground, lia_gd.Eyes, lia_gd.time.perf_counter, lia_gd.time.sleep, lia_gd.space, lia_gd.stop_pressed, lia_gd.emit) = real
+    d = state['deaths']
+    first, last = sum(d[:20]) / 20, max(d[-20:])
+    print(f'{len(d)} deaths; first 20 average {first:.2f} s, furthest lately {last:.2f} s, beat it: {d and len(d) < 400}')
+    assert last > first + 3, (first, last)
+
+
 if __name__ == '__main__':
+    test_learns_in_a_fake_game_that_reacts()
+    print('passed test_learns_in_a_fake_game_that_reacts')
     test_drops_a_best_it_cannot_repeat()
     print('passed test_drops_a_best_it_cannot_repeat')
     test_sees_attempts_in_a_fake_game()
