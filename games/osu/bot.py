@@ -1,4 +1,4 @@
-"""Lia's osu! player: follows a parsed beatmap in time with the song and drives mouse + Z/X keys.
+﻿"""Lia's osu! player: follows a parsed beatmap in time with the song and drives mouse + Z/X keys.
 
 OFFLINE / UNRANKED PLAY ONLY. Automated input on submitted scores breaks osu! rules
 and gets accounts restricted. The service refuses to start unless the user confirms this.
@@ -96,6 +96,8 @@ SKILLS = {
     'casual':   (0.45, 25, 0.03, 35),
     'good':     (0.25, 14, 0.01, 20),
     'pro':      (0.10, 7, 0.002, 10),
+    # Perfect challenge: going for a full combo / SS. No deliberate slips, dead-centre aim, tightest timing.
+    'perfect':  (0.03, 2, 0.0, 0),
 }
 
 
@@ -103,6 +105,7 @@ class Player:
     def __init__(self, beatmap, clock, field, skill='casual', on_event=None, alive=lambda: True):
         self.map, self.clock, self.field, self.alive = beatmap, clock, field, alive
         self.aim, self.timing, self.whiff, self.lag = SKILLS.get(skill, SKILLS['casual'])
+        self.perfect = skill == 'perfect'   # still smooth and human-shaped, but tighter: small arcs, no overshoot
         self.on_event = on_event or (lambda *_: None)
         self.running = False
         self.rng = random.Random()
@@ -112,7 +115,7 @@ class Player:
     def plan(self):
         """Decide per-object offsets once, so the cursor path is smooth and consistent."""
         radius = self.map.radius
-        # Hard maps have tight windows (OD9: 300 = ±26ms, 50 = ±75ms). Keep timing noise a fraction
+        # Hard maps have tight windows (OD9: 300 = Â±26ms, 50 = Â±75ms). Keep timing noise a fraction
         # of the 50 window so a 5* map costs some 100s, not a pile of misses; clamp outliers.
         window50 = 200 - 10 * getattr(self.map, 'od', 5)
         sigma = min(self.timing, window50 * 0.22)
@@ -138,8 +141,8 @@ class Player:
                          'press': press, 'miss': miss,
                          # A wrist moves in arcs, not rulers: bend each move a little, mostly the same
                          # way (habit), and overshoot big jumps slightly before settling.
-                         'curve': self.rng.gauss(0.09 * self.handedness, 0.06),
-                         'overshoot': self.rng.uniform(0.02, 0.08)})
+                         'curve': self.rng.gauss(0.09 * self.handedness, 0.06) * (0.35 if self.perfect else 1),
+                         'overshoot': 0.0 if self.perfect else self.rng.uniform(0.02, 0.08)})
         return plan
 
     def hand_path(self, start, end, k, curve, overshoot):
@@ -232,7 +235,7 @@ class Player:
                 target = (256 + ramp * wobble * math.cos(angle), 192 + ramp * wobble * 0.92 * math.sin(angle))
             elif obj.kind == 'slider' and now >= obj.time:
                 # Follow the ball a few ms behind (eyes lead, hand follows), loosely, never exactly on it.
-                ox, oy = obj.position(max(obj.time, now - 12))
+                ox, oy = obj.position(max(obj.time, now - (0 if self.perfect else 12)))
                 target = (ox + step['dx'] * 0.5, oy + step['dy'] * 0.5)
             else:
                 # Glide from the previous object toward this one, easing in like a hand would.
