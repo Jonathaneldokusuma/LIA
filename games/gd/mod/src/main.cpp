@@ -60,11 +60,25 @@ double releaseAt = -1.0;
 bool holding = false;
 bool dead = false;
 std::string lastMode;
+PlayLayer* current = nullptr;   // the level being played (a new one = a new level opened)
+}
+
+void startAttempt(PlayLayer* play) {
+    levelTime = 0.0; next = 0; holding = false; dead = false; lastMode.clear();
+    plan = loadPlan();
+    if (play && play->m_level) {
+        auto name = std::string(play->m_level->m_levelName);
+        event(fmt::format("start {} {}", play->m_level->m_levelID.value(), name));
+    }
 }
 
 class $modify(LiaGameLayer, GJBaseGameLayer) {
     void update(float dt) {
         auto play = PlayLayer::get();
+        if (play && play != current && static_cast<GJBaseGameLayer*>(play) == this) {
+            current = play;
+            startAttempt(play);
+        }
         if (play && static_cast<GJBaseGameLayer*>(play) == this && !dead && !play->m_isPaused) {
             levelTime += dt;
             if (holding && levelTime >= releaseAt) {
@@ -89,22 +103,9 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(LiaPlayLayer, PlayLayer) {
-    void startAttempt() {
-        levelTime = 0.0; next = 0; holding = false; dead = false; lastMode.clear();
-        plan = loadPlan();
-        auto name = std::string(m_level->m_levelName);
-        event(fmt::format("start {} {}", m_level->m_levelID.value(), name));
-    }
-
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
-        startAttempt();
-        return true;
-    }
-
     void resetLevel() {
         PlayLayer::resetLevel();
-        startAttempt();
+        startAttempt(this);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -122,6 +123,7 @@ class $modify(LiaPlayLayer, PlayLayer) {
 
     void onQuit() {
         event("quit");
+        current = nullptr;
         PlayLayer::onQuit();
     }
 };
