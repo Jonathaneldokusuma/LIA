@@ -1,0 +1,283 @@
+"""Lia plays Geometry Dash (PC). She learns a level like a person practising it:
+
+1. Eyes: she watches the strip of the screen just ahead of her icon and jumps when something
+   dark/spiky or a bright outlined block comes up (rough, gets her through easy parts).
+2. Practice: every attempt is timed from the restart. When she dies she remembers where.
+   Next attempt she replays her best run exactly up to just before that spot, tries a slightly
+   different jump right there, and goes back to her eyes after it. A run that gets further
+   becomes the new best. Her best runs are saved per level, so she keeps improving next time.
+
+Geometry Dash is deterministic (same presses at the same times = same result), which is why
+this works. She only presses keys while GeometryDash.exe is the window in front.
+Please don't use her runs for leaderboards, level verification or anything you'd submit as
+your own play.
+
+Run:  python lia_gd.py --level "Stereo Madness"       Stop: F10      (open the level yourself)
+Tips: windowed or borderless mode, don't pause during attempts, normal mode (not practice).
+"""
+import argparse
+import ctypes
+import json
+import os
+import random
+import sys
+import time
+from ctypes import wintypes
+
+user32 = ctypes.WinDLL('user32', use_last_error=True)
+gdi32 = ctypes.WinDLL('gdi32')
+kernel32 = ctypes.WinDLL('kernel32')
+try:
+    ctypes.WinDLL('shcore').SetProcessDpiAwareness(2)
+except Exception:
+    user32.SetProcessDPIAware()
+ctypes.WinDLL('winmm').timeBeginPeriod(1)
+
+ALLOWED = 'geometrydash.exe'
+VK_F10 = 0x79
+SPACE = 0x39
+HERE = os.path.dirname(os.path.abspath(__file__))
+MEMORY = os.path.join(HERE, 'learned')
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [('wVk', wintypes.WORD), ('wScan', wintypes.WORD), ('dwFlags', wintypes.DWORD),
+                ('time', wintypes.DWORD), ('dwExtraInfo', ctypes.POINTER(wintypes.ULONG))]
+
+
+class INPUT(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [('ki', KEYBDINPUT), ('padding', ctypes.c_byte * 32)]
+    _anonymous_ = ('u',)
+    _fields_ = [('type', wintypes.DWORD), ('u', _U)]
+
+
+def space(down):
+    event = INPUT(type=1)
+    event.ki = KEYBDINPUT(0, SPACE, 0x0008 | (0 if down else 0x0002), 0, None)
+    user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
+
+
+def stop_pressed():
+    return bool(user32.GetAsyncKeyState(VK_F10) & 0x8000)
+
+
+def foreground():
+    """(exe name, client rect on screen) of the window in front."""
+    hwnd = user32.GetForegroundWindow()
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    name = ''
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)
+    if handle:
+        buffer = ctypes.create_unicode_buffer(260)
+        size = wintypes.DWORD(260)
+        if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            name = buffer.value.rsplit('\\', 1)[-1].lower()
+        kernel32.CloseHandle(handle)
+    rect = wintypes.RECT()
+    user32.GetClientRect(hwnd, ctypes.byref(rect))
+    origin = wintypes.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(origin))
+    return name, (origin.x, origin.y, rect.right, rect.bottom)
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [('biSize', wintypes.DWORD), ('biWidth', wintypes.LONG), ('biHeight', wintypes.LONG),
+                ('biPlanes', wintypes.WORD), ('biBitCount', wintypes.WORD), ('biCompression', wintypes.DWORD),
+                ('biSizeImage', wintypes.DWORD), ('biXPelsPerMeter', wintypes.LONG), ('biYPelsPerMeter', wintypes.LONG),
+                ('biClrUsed', wintypes.DWORD), ('biClrImportant', wintypes.DWORD)]
+
+
+class Eyes:
+    """The game window shrunk to a small grayscale grid, fast enough for ~150 looks a second."""
+    W, H = 96, 54
+
+    def __init__(self):
+        self.screen = user32.GetDC(None)
+        self.memory = gdi32.CreateCompatibleDC(self.screen)
+        self.bitmap = gdi32.CreateCompatibleBitmap(self.screen, self.W, self.H)
+        gdi32.SelectObject(self.memory, self.bitmap)
+        gdi32.SetStretchBltMode(self.memory, 3)
+        self.info = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), self.W, -self.H, 1, 32, 0, 0, 0, 0, 0, 0)
+        self.pixels = (ctypes.c_ubyte * (self.W * self.H * 4))()
+
+    def look(self, region):
+        x, y, w, h = region
+        gdi32.StretchBlt(self.memory, 0, 0, self.W, self.H, self.screen, x, y, w, h, 0x00CC0020)
+        gdi32.GetDIBits(self.memory, self.bitmap, 0, self.H, self.pixels, ctypes.byref(self.info), 0)
+        p = self.pixels
+        return [(p[i] + 2 * p[i + 1] + p[i + 2]) >> 2 for i in range(0, self.W * self.H * 4, 4)]
+
+
+def difference(a, b):
+    return sum(abs(x - y) for x, y in zip(a[::3], b[::3])) / (len(a) / 3)
+
+
+class Sight:
+    """Finds the ground line and hazards just ahead of the icon (which GD keeps near x = 30%)."""
+    def __init__(self, player_x=0.30):
+        self.px = int(Eyes.W * player_x)
+
+    def ground(self, g):
+        W, H = Eyes.W, Eyes.H
+        best, row = -1, int(H * 0.75)
+        for y in range(H // 2, H - 2):
+            line = g[y * W:(y + 1) * W]
+            below = g[(y + 1) * W:(y + 2) * W]
+            edge = sum(abs(a - b) for a, b in zip(line, below))      # ground top is a long, sharp edge
+            if edge > best:
+                best, row = edge, y
+        return row
+
+    def danger(self, g, ground):
+        """0..1: how much spike/block-like stuff sits on her lane 3-11 % of the screen ahead."""
+        W = Eyes.W
+        top = max(0, ground - int(Eyes.H * 0.13))
+        background = sorted(g[(top - 1) * W + self.px: (top - 1) * W + self.px + 20])[10] if top > 0 else 100
+        hits = total = 0
+        for y in range(top, ground):
+            row = y * W
+            for x in range(self.px + 3, min(W, self.px + 11)):
+                v = g[row + x]
+                total += 1
+                if v < 45 or v > 215 or abs(v - background) > 90:
+                    hits += 1
+        return hits / max(1, total)
+
+
+class Memory:
+    def __init__(self, level):
+        os.makedirs(MEMORY, exist_ok=True)
+        safe = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in level).strip() or 'level'
+        self.file = os.path.join(MEMORY, safe + '.json')
+        try:
+            with open(self.file, encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        self.best = [tuple(p) for p in data.get('best', [])]   # (time s, hold s)
+        self.reach = float(data.get('reach', 0.0))            # furthest seconds survived
+        self.attempts = int(data.get('attempts', 0))
+        self.deaths = data.get('deaths', [])                  # recent death times, for her comments
+
+    def save(self):
+        with open(self.file, 'w', encoding='utf-8') as f:
+            json.dump({'best': self.best, 'reach': self.reach, 'attempts': self.attempts,
+                       'deaths': self.deaths[-50:]}, f)
+
+
+class Lia:
+    def __init__(self, level, rng=None):
+        self.memory = Memory(level)
+        self.rng = rng or random.Random()
+        self.sight = Sight()
+        self.plan, self.cut = [], 0.0
+
+    def new_attempt(self):
+        """Replay the best run up to shortly before where it ended, then try something different."""
+        m = self.memory
+        self.cut = max(0.0, m.reach - self.rng.uniform(0.25, 0.7))
+        keep = [p for p in m.best if p[0] < self.cut]
+        near = [p for p in m.best if self.cut <= p[0] < m.reach + 0.05]
+        choice = self.rng.random()
+        if near and choice < 0.45:                        # nudge one jump earlier/later
+            i = self.rng.randrange(len(near))
+            t, hold = near[i]
+            near[i] = (max(self.cut, t + self.rng.choice((-1, 1)) * self.rng.uniform(0.015, 0.09)), hold)
+        elif near and choice < 0.6:                       # drop one jump
+            near.pop(self.rng.randrange(len(near)))
+        elif choice < 0.8:                                # add a jump in the danger zone
+            near.append((self.rng.uniform(self.cut, m.reach + 0.05), 0.06))
+        elif near:                                        # hold one longer/shorter (ship, ball, orbs)
+            i = self.rng.randrange(len(near))
+            t, hold = near[i]
+            near[i] = (t, max(0.03, min(1.5, hold * self.rng.choice((0.5, 1.8)))))
+        self.plan = sorted(keep + near)
+        self.memory.attempts += 1
+
+    def finish(self, survived, pressed):
+        m = self.memory
+        m.deaths.append(round(survived, 2))
+        improved = survived > m.reach + 0.02
+        if improved:
+            m.best, m.reach = pressed, survived
+        m.save()
+        return improved
+
+
+def run(level, player_x):
+    lia = Lia(level)
+    lia.sight = Sight(player_x)
+    eyes = Eyes()
+    print(f"Lia: let's practise {level}! Best so far: {lia.memory.reach:.1f} s after {lia.memory.attempts} attempts.")
+    print('Open the level in Geometry Dash (keep its window in front). F10 stops me.')
+    previous, still_since, moving_at = None, None, time.perf_counter()
+    start, pressed, held_until, holding = None, [], 0.0, False
+    vision_cooldown = 0.0
+    plan_i = 0
+    while not stop_pressed():
+        name, rect = foreground()
+        if name != ALLOWED or rect[2] < 200:
+            if holding:
+                space(False); holding = False
+            time.sleep(0.1)
+            continue
+        now = time.perf_counter()
+        frame = eyes.look(rect)
+        if previous is not None:
+            change = difference(frame, previous)
+            # Death: the camera stops (still frames), then the level snaps back to the start (a cut).
+            died = still_since is not None and now - still_since > 0.25
+            if change > 22 and (died or start is None):      # first cut = the level opening
+                if start is not None:
+                    survived = still_since - start
+                    better = lia.finish(survived, pressed)
+                    print(f"attempt {lia.memory.attempts}: died at {survived:.2f} s" + ('  new best!' if better else ''))
+                lia.new_attempt()
+                start, pressed, plan_i, vision_cooldown = now, [], 0, 0.0
+                if holding:
+                    space(False); holding = False
+            if change < 1.2:
+                still_since = still_since or now
+            else:
+                still_since, moving_at = None, now
+        previous = frame
+        if start is None:
+            time.sleep(0.004)
+            continue
+        t = now - start
+        # Release a held jump on time.
+        if holding and t >= held_until:
+            space(False); holding = False
+        # 1) The practised run: exact timing from memory.
+        if plan_i < len(lia.plan) and t >= lia.plan[plan_i][0]:
+            at, hold = lia.plan[plan_i]
+            plan_i += 1
+            if not holding:
+                space(True); holding = True
+            held_until = max(held_until, at + hold)
+            pressed.append((round(at, 3), hold))
+        # 2) Past the practised part: react to what she sees.
+        elif t > lia.cut + 0.05 and t > vision_cooldown and not holding:
+            g = lia.sight.ground(frame)
+            if lia.sight.danger(frame, g) > 0.18:
+                space(True); holding = True
+                held_until = t + 0.06
+                pressed.append((round(t, 3), 0.06))
+                vision_cooldown = t + 0.25
+        time.sleep(0.002)
+    if holding:
+        space(False)
+    lia.memory.save()
+    print(f'Stopped. Best: {lia.memory.reach:.1f} s, {lia.memory.attempts} attempts. See you next practice!')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Lia practises a Geometry Dash level.')
+    parser.add_argument('--level', default='level', help='name to remember this level by')
+    parser.add_argument('--player-x', type=float, default=0.30, help="her icon's x position, fraction of the window width")
+    args = parser.parse_args()
+    if sys.platform != 'win32':
+        sys.exit('Windows only.')
+    run(args.level, args.player_x)
