@@ -249,6 +249,8 @@ class Lia:
         keep = [p for p in m.best if p[0] < self.cut]
         near = [p for p in m.best if self.cut <= p[0] < m.reach + 0.05]
         choice = self.rng.random()
+        if near and self.mode in ('robot',) + HOLD_MODES and choice < 0.45:
+            choice = 0.9                                   # long jumps / flying: try other hold lengths more
         if near and choice < 0.45:                        # nudge one jump earlier/later
             i = self.rng.randrange(len(near))
             t, hold = near[i]
@@ -264,11 +266,12 @@ class Lia:
                 near = [p for p in m.best if self.cut <= p[0] < m.reach + 0.05]
                 near.append((self.rng.uniform(max(self.cut, m.reach - 1.0), m.reach - 0.05), self.rng.uniform(0.15, 0.9)))
             else:
-                near.append((self.rng.uniform(max(self.cut, m.reach - 0.35), m.reach), 0.06))
+                hold = self.rng.choice((0.06, 0.06, 0.12, 0.25, 0.4)) if self.mode == 'robot' else 0.06
+                near.append((self.rng.uniform(max(self.cut, m.reach - 0.35), m.reach), hold))
         elif near:                                        # hold one longer/shorter (ship, ball, orbs)
             i = self.rng.randrange(len(near))
             t, hold = near[i]
-            near[i] = (t, max(0.03, min(1.5, hold * self.rng.choice((0.5, 1.8)))))
+            near[i] = (t, max(0.03, min(1.5, hold * self.rng.choice((0.5, 0.7, 1.4, 2.0, 3.0)))))
         self.plan = sorted(keep + near)
         self.memory.attempts += 1
 
@@ -292,6 +295,7 @@ class Lia:
 
 
 HOLD_MODES = ('ship', 'wave', 'swing')
+LONG_MODES = ('robot', 'ufo', 'ball', 'spider', 'cube')   # taps, but the robot jumps higher the longer it holds
 BRIDGE = os.path.join(os.environ.get('LOCALAPPDATA', HERE), 'LiaBridge')
 
 

@@ -80,7 +80,10 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
             startAttempt(play);
         }
         if (play && static_cast<GJBaseGameLayer*>(play) == this && !dead && !play->m_isPaused) {
-            levelTime += dt;
+            // Her "clock" is how far along the level she is (x position, in seconds at normal
+            // speed). Unlike summed frame times it is identical every attempt, so a learned
+            // press always lands at the same spot.
+            if (play->m_player1) levelTime = play->m_player1->getPositionX() / 311.58;
             if (holding && levelTime >= releaseAt) {
                 this->handleButton(false, 1, true);
                 holding = false;

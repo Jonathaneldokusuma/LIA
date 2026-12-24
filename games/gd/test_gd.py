@@ -222,8 +222,29 @@ def test_bridge_learns_with_a_fake_mod():
     print('bridge: beat the fake level (cube + ship) in', result.get('won'), 'attempts')
     assert result.get('won'), 'did not finish'
 
+def test_learns_robot_long_jumps():
+    """Robot: each gap needs a press inside a window AND held at least 0.3 s (a long jump)."""
+    gaps = [(1.0 + i * 0.9, 1.08 + i * 0.9) for i in range(6)]
+    lia = lia_gd.Lia('robot fake', random.Random(7))
+    lia.mode = 'robot'
+    for attempt in range(1, 3001):
+        lia.new_attempt()
+        died = None
+        for a, b in gaps:
+            if not any(a <= t <= b and h >= 0.3 for t, h in lia.plan):
+                died = b + 0.02
+                break
+        if died is None:
+            break
+        lia.finish(died, [p for p in lia.plan if p[0] < died])
+    print('robot long jumps learned in', attempt, 'attempts')
+    assert died is None, lia.memory.reach
+
+
 
 if __name__ == "__main__":
+    test_learns_robot_long_jumps()
+    print("passed test_learns_robot_long_jumps")
     test_bridge_learns_with_a_fake_mod()
     print("passed test_bridge_learns_with_a_fake_mod")
     pass  # slow (minutes): run test_learns_in_a_fake_game_that_reacts() by hand
