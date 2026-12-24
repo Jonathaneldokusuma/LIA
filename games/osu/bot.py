@@ -230,6 +230,7 @@ class Player:
         index, held, alternate, held_done = 0, None, 'z', True
         release_at = 0.0
         last_press = -1e9
+        sang = None
         main = 'z' if self.handedness > 0 else 'x'   # her favourite finger for slow notes
         last_pos = (256, 192)
         last_now = -1e9
@@ -300,6 +301,10 @@ class Player:
                 previous_end = plan[index - 1]['obj'].end_time if index else None
                 if previous_end is not None and obj.time - previous_end > 2000 and now < begin:
                     target = self.freestyle(last_pos, now, previous_end, begin)
+                    if sang != index and begin - now > 1800:      # tell the app once per break: she hums along
+                        sang = index
+                        _, beat = self.map.beat_at(now)
+                        self.on_event('break', {'bpm': round(60000 / beat), 'ms': round(begin - now)})
             shake = self.tremor(now)
             move(*self.field.screen(target[0] + shake[0], target[1] + shake[1]))
             # --- keys ---

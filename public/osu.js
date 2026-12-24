@@ -15,6 +15,7 @@
       <button id="osuStop" type="button" hidden><i data-lucide="square"></i>Stop (F10)</button>
       <label>Skill <select id="osuSkill"><option value="beginner">Beginner</option><option value="casual">Casual</option><option value="good">Good</option><option value="pro">Pro</option><option value="perfect">Perfect challenge</option></select></label>
       <button id="osuCalibrate" type="button" title="Moves the cursor to the playfield corners"><i data-lucide="crosshair"></i>Calibrate aim</button>
+      <label title="She hums along in music breaks (needs Voice replies on)"><input type="checkbox" id="osuSing"> Hum in breaks</label>
     </div>
     <label class="osu-safety"><input type="checkbox" id="osuOffline"><span><strong>Offline / no score submission.</strong> osu! bans accounts that submit bot scores. Sign out of osu! (or stay offline) before letting Lia play.</span></label>
     <p id="osuStatus" role="status"></p>
@@ -42,6 +43,8 @@
   let lastEvent = 0, poll, lastComment = 0, speaking = Promise.resolve();
   el('osuSkill').value = localStorage.getItem('lia-osu-skill') || 'casual';
   el('osuSkill').onchange = () => localStorage.setItem('lia-osu-skill', el('osuSkill').value);
+  el('osuSing').checked = localStorage.getItem('lia-osu-sing') !== 'false';
+  el('osuSing').onchange = () => localStorage.setItem('lia-osu-sing', el('osuSing').checked);
   el('osuOffline').checked = localStorage.getItem('lia-osu-offline') === 'true';
   el('osuOffline').onchange = () => localStorage.setItem('lia-osu-offline', el('osuOffline').checked);
 
@@ -52,7 +55,25 @@
     return data;
   }
 
+  // Music break: she hums along. Her voice is text-to-speech, so it is rhythm, not the real
+  // melody or lyrics: a few syllables, about one per beat, sized to the length of the break.
+  function humAlong(event) {
+    if (!voiceReplies || chatPending || localStorage.getItem('lia-osu-sing') === 'false') return;
+    const beats = Math.max(4, Math.min(8, Math.floor((event.ms || 3000) / (60000 / (event.bpm || 120)) * 0.6)));
+    const sets = [['la', 'la', 'la~'], ['na', 'na', 'na~'], ['da', 'da', 'dum~'], ['mm', 'hmm', 'hmm~'], ['doo', 'doo', 'doo~'], ['ta', 'ra', 'ra~']];
+    const pick = () => sets[Math.floor(Math.random() * sets.length)];
+    const words = [];
+    while (words.length < beats) words.push(...pick());
+    const line = words.slice(0, beats).join(' ').replace(/([^~])$/, '$1~') + (Math.random() < 0.4 ? ' ♪' : '');
+    const item = document.createElement('li'); item.textContent = '♪ ' + line; el('osuLog').prepend(item);
+    speaking = speaking.then(() => {
+      replyDelivery = {emotion: 'happy', language: 'en'};
+      return speakRvc(line.replace(' ♪', ''));
+    }).catch(() => {});
+  }
+
   async function react(event) {
+    if (event.type === 'break') return humAlong(event);
     const important = ['start', 'result', 'quit', 'error', 'armed'].includes(event.type);
     if (!important && Date.now() - lastComment < 8000) return;      // don't chatter on every miss
     lastComment = Date.now();
