@@ -70,11 +70,17 @@ PlayLayer* current = nullptr;   // the level being played (a new one = a new lev
 }
 
 void startAttempt(PlayLayer* play) {
-    levelTime = 0.0; next = 0; holding = false; dead = false; lastMode.clear();
+    holding = false; dead = false; lastMode.clear();
     plan = loadPlan();
+    // Practice mode respawns at a checkpoint: start from there, and skip the presses that
+    // belong before it (they'd all fire at once otherwise).
+    levelTime = (play && play->m_player1) ? play->m_player1->getPositionX() / 311.58 : 0.0;
+    next = 0;
+    while (next < plan.size() && plan[next].at < levelTime - 0.001) ++next;
     if (play && play->m_level) {
         auto name = std::string(play->m_level->m_levelName);
-        event(fmt::format("start {} {}", play->m_level->m_levelID.value(), name));
+        event(fmt::format("start {} {} {:.4f} {}", play->m_level->m_levelID.value(),
+                          play->m_isPracticeMode ? 1 : 0, levelTime, name));
     }
 }
 

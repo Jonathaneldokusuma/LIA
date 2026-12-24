@@ -242,9 +242,39 @@ class Lia:
         self.memory.save()
         return name, bool(known)
 
+    def candidates(self):
+        """Every sensible fix for the spot where she keeps dying: a press at each timing just
+        before it, with each hold length that fits her mode. GD plays the same every time, so
+        trying these in order finds the fix in a few dozen attempts instead of hundreds."""
+        reach = self.memory.reach
+        if self.mode in HOLD_MODES:
+            holds, back = (0.15, 0.3, 0.6, 0.9), 1.0
+        elif self.mode == 'robot':
+            holds, back = (0.06, 0.15, 0.3, 0.45), 0.5
+        else:
+            holds, back = (0.06,), 0.45
+        times = [reach - 0.02 - i * 0.04 for i in range(int(back / 0.04))]
+        out = [(t, h) for t in times for h in holds if t > max(0.0, getattr(self, 'checkpoint', 0.0))]
+        if self.mode in HOLD_MODES:                        # flying: long early holds keep you up
+            out.sort(key=lambda c: (-c[1], c[0]))
+        out.append(None)                                   # also: no press at all here
+        return out
+
     def new_attempt(self):
         """Replay the best run up to shortly before where it ended, then try something different."""
         m = self.memory
+        if getattr(self, 'queue_for', None) != (m.reach, self.mode):
+            self.queue_for, self.queue = (m.reach, self.mode), self.candidates()
+        if self.queue:
+            pick = self.queue.pop(0)
+            if pick is None:                               # drop the presses just before the death
+                self.cut = max(0.0, m.reach - 0.45)
+                self.plan = [p for p in m.best if p[0] < self.cut]
+            else:
+                self.cut = pick[0]
+                self.plan = sorted([p for p in m.best if p[0] < pick[0] - 0.03] + [pick])
+            m.attempts += 1
+            return
         self.cut = max(0.0, m.reach - self.rng.uniform(0.25, 0.7))
         keep = [p for p in m.best if p[0] < self.cut]
         near = [p for p in m.best if self.cut <= p[0] < m.reach + 0.05]
@@ -335,7 +365,13 @@ def run_bridge(level):
         for line in lines:
             kind, _, rest = line.strip().partition(' ')
             if kind == 'start':
-                level_id, _, title = rest.partition(' ')
+                level_id, _, more = rest.partition(' ')
+                bits = more.split(' ', 2)
+                if len(bits) == 3 and bits[0] in ('0', '1'):     # v1.0.2+: practice flag, checkpoint
+                    practice, from_t, title = bits[0] == '1', float(bits[1]), bits[2]
+                else:
+                    practice, from_t, title = False, 0.0, more
+                lia.checkpoint = from_t if practice else 0.0
                 name = level or f'{title} ({level_id})'
                 if name != lia.memory.name:       # a different level: load what she knows about it
                     lia.memory = Memory(name)
@@ -373,7 +409,7 @@ def run_bridge(level):
             last_progress = time.perf_counter()
             emit('progress', '', t=round(time.perf_counter() - started, 1), best=round(lia.memory.reach, 2),
                  attempt=lia.memory.attempts, mode=last_mode)
-        time.sleep(0.05)
+        time.sleep(0.02)
     if os.path.exists(STOP_FILE):
         os.remove(STOP_FILE)
     lia.memory.save()
