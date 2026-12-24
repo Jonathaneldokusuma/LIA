@@ -153,6 +153,27 @@ def test_precise_clock():
     assert st.stream_offset < -5 and st.auto_offset > 5, (st.stream_offset, st.auto_offset)
 
 
+def test_lazer_clock_jitter():
+    """lazer: readings every ~100 ms with 0-60 ms delivery delay. Clock error must stay small."""
+    import service
+    fake = [100.0]
+    real = service.time.perf_counter
+    service.time.perf_counter = lambda: fake[0]
+    try:
+        st = service.GameState()
+        st.data = {'menu': {'state': 2, 'mods': {'str': ''}}}
+        rng, worst = random.Random(1), 0.0
+        for i in range(120):                          # 12 s of play
+            fake[0] = 100.0 + i * 0.1 + rng.uniform(0, 0.06)
+            st.add_time(5000 + i * 100, False)        # reading taken at i*100 ms, arrives late
+            if i > 30:
+                fake[0] += 0.05
+                worst = max(worst, abs(st.clock() - (5000 + (fake[0] - 100.0) * 1000)))
+        assert worst < 8, worst
+    finally:
+        service.time.perf_counter = real
+
+
 def test_learned_per_map():
     import service, tempfile, os as _os
     service.Learned.FILE = _os.path.join(tempfile.mkdtemp(), 'learned.json')

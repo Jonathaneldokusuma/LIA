@@ -254,7 +254,9 @@ class Player:
                 # take at most a fifth of the gap, so fast jumps and streams still land.
                 start = plan[index - 1]['obj'].end_time if index else obj.time - preempt
                 start = max(start, obj.time - preempt)
-                arrive = min(obj.time, press_at) - 6
+                # Perfect: be on the note well before the tap, so clock wobble never taps mid-move.
+                settle = min(22.0, max(6.0, (min(obj.time, press_at) - start) * 0.25)) if self.perfect else 6
+                arrive = min(obj.time, press_at) - settle
                 begin = start + min(self.lag, max(0.0, arrive - start) * 0.2)
                 k = 1.0 if now >= arrive else max(0.0, min(1.0, (now - begin) / max(1.0, arrive - begin)))
                 tx, ty = obj.x + step['dx'], obj.y + step['dy']

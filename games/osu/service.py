@@ -85,7 +85,11 @@ class GameState:
             self.steady = 0
         self.steady = getattr(self, 'steady', 0) + 1
         self.samples.append((now, base))
-        self.samples = [(t, b) for t, b in self.samples if now - t < 0.6]
+        # The precise feed (10 ms) needs a short window. On lazer only the ~100 ms feed exists:
+        # 0.6 s held ~6 readings, so the freshest one was often 30-50 ms stale and the clock
+        # jumped around (worst on streams). A longer window finds a near-zero-delay reading.
+        window = 0.6 if precise else 2.5
+        self.samples = [(t, b) for t, b in self.samples if now - t < window]
 
     def update(self, data):
         with self.lock:
