@@ -244,8 +244,25 @@ def test_learns_robot_long_jumps():
     assert died is None, lia.memory.reach
 
 
+def test_finds_an_earlier_route_change():
+    """The only way past the obstacle at 3.0 s is a jump much earlier (2.1 s, taking the upper
+    route): near-the-death fixes never work, so she must look further back."""
+    lia = lia_gd.Lia('route fake', random.Random(3))
+    lia.mode = 'robot'
+    lia.memory.best, lia.memory.reach = [(1.0, 0.06)], 3.0
+    for attempt in range(1, 400):
+        lia.new_attempt()
+        if any(2.05 <= t <= 2.15 for t, h, *_ in lia.plan):
+            break
+        lia.finish(3.0, [p for p in lia.plan if p[0] < 3.0])
+    print('earlier route change found in', attempt, 'attempts')
+    assert attempt < 399
+
+
 
 if __name__ == "__main__":
+    test_finds_an_earlier_route_change()
+    print("passed test_finds_an_earlier_route_change")
     test_learns_robot_long_jumps()
     print("passed test_learns_robot_long_jumps")
     test_bridge_learns_with_a_fake_mod()

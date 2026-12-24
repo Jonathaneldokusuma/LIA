@@ -242,22 +242,32 @@ class Lia:
         self.memory.save()
         return name, bool(known)
 
-    def candidates(self):
+    def candidates(self, widen=1):
         """Every sensible fix for the spot where she keeps dying: a press at each timing just
         before it, with each hold length that fits her mode. GD plays the same every time, so
-        trying these in order finds the fix in a few dozen attempts instead of hundreds."""
+        trying these in order finds the fix in a few dozen attempts instead of hundreds.
+        If none works, the real mistake was earlier (often the route: going low instead of up),
+        so each round looks further back and also tries changing or removing earlier presses."""
         reach = self.memory.reach
+        start = max(0.0, getattr(self, 'checkpoint', 0.0))
         if self.mode in HOLD_MODES:
             holds, back = (0.15, 0.3, 0.6, 0.9), 1.0
         elif self.mode == 'robot':
             holds, back = (0.06, 0.15, 0.3, 0.45), 0.5
         else:
             holds, back = (0.06,), 0.45
-        times = [reach - 0.02 - i * 0.04 for i in range(int(back / 0.04))]
-        out = [(t, h) for t in times for h in holds if t > max(0.0, getattr(self, 'checkpoint', 0.0))]
+        near_back = back * (widen - 1)                     # already searched in earlier rounds
+        back *= widen
+        step = 0.04 if widen == 1 else 0.06
+        times = [reach - 0.02 - near_back - i * step for i in range(int((back - near_back) / step))]
+        out = [('add', t, h) for t in times for h in holds if t > start]
         if self.mode in HOLD_MODES:                        # flying: long early holds keep you up
-            out.sort(key=lambda c: (-c[1], c[0]))
-        out.append(None)                                   # also: no press at all here
+            out.sort(key=lambda c: (-c[2], c[1]))
+        # Earlier presses in the window: drop them, or hold them differently (a different route).
+        for p in [p for p in self.memory.best if reach - back <= p[0] < reach and p[0] > start]:
+            out.append(('drop', p))
+            out.extend(('hold', p, h) for h in holds + (0.6,) if abs(h - p[1]) > 0.02)
+        out.append(('none',))                              # also: no press at all near the spot
         return out
 
     def new_attempt(self):
@@ -265,15 +275,27 @@ class Lia:
         m = self.memory
         spot = (round(m.reach, 1), self.mode)
         if getattr(self, 'queue_for', None) != spot:
-            self.queue_for, self.queue = spot, self.candidates()
+            self.queue_for, self.widen = spot, 1
+            self.queue = self.candidates()
+        if not self.queue and self.widen < 4:             # nothing near worked: look further back
+            self.widen += 1
+            self.queue = self.candidates(self.widen)
         if self.queue:
             pick = self.queue.pop(0)
-            if pick is None:                               # drop the presses just before the death
+            best = list(m.best)
+            if pick[0] == 'none':                          # drop the presses just before the death
                 self.cut = max(0.0, m.reach - 0.45)
-                self.plan = [p for p in m.best if p[0] < self.cut]
-            else:
-                self.cut = pick[0]
-                self.plan = sorted([p for p in m.best if p[0] < pick[0] - 0.03] + [pick])
+                self.plan = [p for p in best if p[0] < self.cut]
+            elif pick[0] == 'add':
+                self.cut = pick[1]
+                self.plan = sorted([p for p in best if p[0] < pick[1] - 0.03] + [(pick[1], pick[2])])
+            elif pick[0] == 'drop':
+                self.cut = pick[1][0]
+                self.plan = [p for p in best if p[0] < self.cut]          # and see what happens after
+            else:                                          # same press, different hold (route)
+                old_p = pick[1]
+                self.cut = old_p[0]
+                self.plan = [p for p in best if p[0] < self.cut] + [(old_p[0], pick[2])]
             m.attempts += 1
             return
         self.cut = max(0.0, m.reach - self.rng.uniform(0.25, 0.7))
