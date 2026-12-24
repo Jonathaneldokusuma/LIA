@@ -1,0 +1,127 @@
+// Lia Bridge: lets Lia (a local AI companion) practise Geometry Dash levels.
+//
+// The mod only reports what happens and replays Lia's own button plan on exact game frames:
+//   %LOCALAPPDATA%\LiaBridge\events.txt  <- mod appends: start / death / mode / win / quit
+//   %LOCALAPPDATA%\LiaBridge\plan.txt    -> Lia writes: "<seconds> <hold seconds>" per line
+// Nothing is sent anywhere else. Don't use runs made with it for leaderboards or verification.
+#include <Geode/Geode.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace geode::prelude;
+
+namespace {
+struct Press { double at; double hold; };
+
+std::filesystem::path folder() {
+    char const* base = std::getenv("LOCALAPPDATA");
+    auto dir = std::filesystem::path(base ? base : ".") / "LiaBridge";
+    std::error_code ignored;
+    std::filesystem::create_directories(dir, ignored);
+    return dir;
+}
+
+void event(std::string const& line) {
+    std::ofstream out(folder() / "events.txt", std::ios::app);
+    out << line << "\n";
+}
+
+std::vector<Press> loadPlan() {
+    std::vector<Press> plan;
+    std::ifstream in(folder() / "plan.txt");
+    double at, hold;
+    while (in >> at >> hold) plan.push_back({at, hold});
+    return plan;
+}
+
+char const* modeOf(PlayerObject* p) {
+    if (!p) return "cube";
+    if (p->m_isShip) return "ship";
+    if (p->m_isBall) return "ball";
+    if (p->m_isBird) return "ufo";
+    if (p->m_isDart) return "wave";
+    if (p->m_isRobot) return "robot";
+    if (p->m_isSpider) return "spider";
+    if (p->m_isSwing) return "swing";
+    return "cube";
+}
+
+// One attempt's state (only one level plays at a time).
+double levelTime = 0.0;
+std::vector<Press> plan;
+size_t next = 0;
+double releaseAt = -1.0;
+bool holding = false;
+bool dead = false;
+std::string lastMode;
+}
+
+class $modify(LiaGameLayer, GJBaseGameLayer) {
+    void update(float dt) {
+        auto play = PlayLayer::get();
+        if (play && static_cast<GJBaseGameLayer*>(play) == this && !dead && !play->m_isPaused) {
+            levelTime += dt;
+            if (holding && levelTime >= releaseAt) {
+                this->handleButton(false, 1, true);
+                holding = false;
+            }
+            while (next < plan.size() && levelTime >= plan[next].at) {
+                if (holding) this->handleButton(false, 1, true);   // tap again
+                this->handleButton(true, 1, true);
+                holding = true;
+                releaseAt = plan[next].at + plan[next].hold;
+                ++next;
+            }
+            std::string mode = modeOf(play->m_player1);
+            if (mode != lastMode) {
+                lastMode = mode;
+                event(fmt::format("mode {:.4f} {}", levelTime, mode));
+            }
+        }
+        GJBaseGameLayer::update(dt);
+    }
+};
+
+class $modify(LiaPlayLayer, PlayLayer) {
+    void startAttempt() {
+        levelTime = 0.0; next = 0; holding = false; dead = false; lastMode.clear();
+        plan = loadPlan();
+        auto name = std::string(m_level->m_levelName);
+        event(fmt::format("start {} {}", m_level->m_levelID.value(), name));
+    }
+
+    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+        startAttempt();
+        return true;
+    }
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        startAttempt();
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        PlayLayer::destroyPlayer(player, object);
+        if (object == m_anticheatSpike || dead || !m_player1 || !m_player1->m_isDead) return;
+        dead = true;
+        if (holding) { this->handleButton(false, 1, true); holding = false; }
+        event(fmt::format("death {:.4f} {} {:.2f}", levelTime, modeOf(m_player1), this->getCurrentPercent()));
+    }
+
+    void levelComplete() {
+        event(fmt::format("win {:.4f}", levelTime));
+        PlayLayer::levelComplete();
+    }
+
+    void onQuit() {
+        event("quit");
+        PlayLayer::onQuit();
+    }
+};

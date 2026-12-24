@@ -1,0 +1,44 @@
+name: Build Lia Bridge (Geometry Dash mod)
+
+on:
+  push:
+    paths:
+      - 'games/gd/mod/**'
+      - '.github/workflows/gd-mod.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the mod
+        id: build
+        continue-on-error: true
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          source-dir: games/gd/mod
+          combine: true
+          target: Win64
+          sdk: v6.1.0
+
+      # Put the result (the .geode file, or the error) on the gd-mod-build branch, so it can be
+      # fetched with plain git, no GitHub login needed.
+      - name: Publish result
+        shell: bash
+        run: |
+          mkdir -p out
+          find . -name '*.geode' -not -path './out/*' -exec cp {} out/ \; || true
+          echo "outcome=${{ steps.build.outcome }} commit=${GITHUB_SHA}" > out/result.txt
+          cd out
+          git init -q
+          git config user.name "build bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -q -b gd-mod-build
+          git add -A
+          git commit -q -m "Lia Bridge build for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gd-mod-build
