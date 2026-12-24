@@ -173,14 +173,46 @@ class Player:
         return (0.9 * math.sin(t * 7.1) + 0.5 * math.sin(t * 13.7 + 1.3),
                 0.9 * math.sin(t * 5.3 + 2.1) + 0.5 * math.sin(t * 11.9))
 
+    def groove(self, bar, beats):
+        """Cursor offset for one bar's dance move, phase-locked to the beat."""
+        k = beats % 1.0
+        side = 1 if int(beats) % 2 else -1
+        swing = -side * math.cos(math.pi * k)                 # side to side, slowing into each side on the beat
+        dip = 1 - abs(math.sin(math.pi * k)) ** 0.5           # small bounce down on each beat
+        move = random.Random(bar * 7919 + int(self.style_seed * 1000)).choice(('sway', 'sway', 'loop', 'bounce', 'eight'))
+        turn = self.handedness                                # her habit: which way loops go
+        if move == 'loop':                                    # a circle every two beats, sides on the beat
+            a = math.pi * beats
+            return 120 * math.cos(a), 80 * turn * math.sin(a)
+        if move == 'eight':                                   # figure eight over a bar, sides on beats 2 and 4
+            a = math.pi * beats / 2
+            return 140 * math.sin(a), 70 * turn * math.sin(2 * a)
+        if move == 'bounce':                                  # mostly up and down with the beat
+            return 40 * swing, 70 * dip - 35
+        return 150 * swing, 30 * dip - 15                     # sway
+
     def freestyle(self, anchor, now, break_start, break_end):
-        """Lazy loops and swings during a break; fades in after the last note and out before the next."""
+        """Vibing to the music in a break: swings land on the beat, the move changes every bar,
+        fades in after the last note and out before the next."""
         ease = max(0.0, min(1.0, (now - break_start - 250) / 500, (break_end - now - 150) / 600))
         ease = ease * ease * (3 - 2 * ease)
-        t = now / 1000
+        start, beat = self.map.beat_at(now)
+        while beat < 300:                       # very fast songs: swing on every 2nd beat
+            beat *= 2
+        while beat > 900:
+            beat /= 2
+        beats = (now - start) / beat
+        bar = int(beats // 4)
+        dx, dy = self.groove(bar, beats)
+        into = beats - bar * 4
+        if bar > 0 and into < 0.75:                           # blend from last bar's move, no jumps
+            w = into / 0.75
+            w = w * w * (3 - 2 * w)
+            px, py = self.groove(bar - 1, beats)
+            dx, dy = px + (dx - px) * w, py + (dy - py) * w
         seed = self.style_seed
-        dx = 150 * math.sin(t * 2 * math.pi * 0.55 + seed) + 40 * math.sin(t * 2 * math.pi * 1.7 + seed * 2)
-        dy = 95 * math.sin(t * 2 * math.pi * 0.9 + seed * 3) + 25 * math.cos(t * 2 * math.pi * 2.3 + seed)
+        dx += 12 * math.sin(now / 1000 * 1.3 + seed)          # not robotically identical each beat
+        dy += 10 * math.sin(now / 1000 * 1.7 + seed * 2)
         cx = anchor[0] + (256 - anchor[0]) * 0.5 * ease        # drift toward the middle while playing around
         cy = anchor[1] + (192 - anchor[1]) * 0.5 * ease
         x = max(-40, min(552, cx + dx * ease))
@@ -197,6 +229,8 @@ class Player:
         preempt = self.map.preempt
         index, held, alternate, held_done = 0, None, 'z', True
         release_at = 0.0
+        last_press = -1e9
+        main = 'z' if self.handedness > 0 else 'x'   # her favourite finger for slow notes
         last_pos = (256, 192)
         last_now = -1e9
         self.on_event('start', {'title': self.map.title, 'version': self.map.version, 'objects': len(objects)})
@@ -273,12 +307,24 @@ class Player:
             if held and (now >= release_at or (held_done and now >= press_at)):
                 key(held, False); held = None
             if not held and now >= press_at:
-                alternate = 'x' if alternate == 'z' else 'z'
+                # Like a person: alternate Z/X when notes come fast, but on slow notes mostly
+                # keep tapping with the main finger and only sometimes switch.
+                gap = obj.time - last_press
+                if gap < 170 or step.get('stream') or self.rng.random() < 0.12:
+                    alternate = 'x' if alternate == 'z' else 'z'
+                else:
+                    alternate = main if self.rng.random() < 0.85 else alternate
+                last_press = obj.time
                 if not (step['miss'] and obj.kind == 'circle'):
                     key(alternate, True); held = alternate
                 held_done = obj.kind == 'circle'
                 end = obj.end_time if obj.kind != 'circle' else now
-                release_at = max(end, now) + self.rng.uniform(25, 55)
+                # A tap lasts ~40-100 ms (lognormal, like real presses), shorter in fast parts,
+                # and always lifts before the next note so the same finger can press again.
+                nxt = plan[index + 1]['press'] if index + 1 < len(plan) else 1e12
+                hold = min(130.0, self.rng.lognormvariate(math.log(62), 0.3))
+                hold = min(hold, max(12.0, (nxt - max(end, now)) * 0.55))
+                release_at = max(end, now) + hold
                 last_pos = obj.end_position() if obj.kind == 'slider' else (256, 192) if obj.kind == 'spinner' else (obj.x + step['dx'], obj.y + step['dy'])
                 if obj.kind == 'circle' or now >= obj.end_time:
                     index += 1

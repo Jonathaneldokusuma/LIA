@@ -82,8 +82,8 @@ def test_player():
     assert len(presses) == 5, presses
     for (t, k), obj in zip(presses, m.objects):
         assert abs(t - obj.time) < 40, (t, obj.time)          # 7 ms sigma + loop/clock granularity
-    # Alternating keys like a human.
-    assert [k for _, k in presses][:2] in (['x', 'z'], ['z', 'x'])
+    # Only Z and X, never the mouse buttons.
+    assert {k for _, k in presses} <= {'z', 'x'}
     # Cursor was on the first circle when it was hit.
     first = min(moves, key=lambda mv: abs(mv[0] - m.objects[0].time))
     cx, cy = field.screen(m.objects[0].x, m.objects[0].y)

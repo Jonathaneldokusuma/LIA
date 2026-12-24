@@ -43,6 +43,16 @@ class Beatmap:
     objects: list
     leniency: float = 0.7
     raw: list = None          # objects before stacking (for re-stacking under mods)
+    beats: list = None        # (time, ms per beat) for each red timing line: the song's pulse
+
+    def beat_at(self, time):
+        """(start of the current timing section, ms per beat) at this song time."""
+        start, beat = 0.0, 500.0
+        for t, length in self.beats or []:
+            if t > time:
+                break
+            start, beat = t, length
+        return start, beat
 
     @property
     def radius(self):
@@ -68,7 +78,7 @@ class Beatmap:
         if mirror:   # lazer Mirror (default: horizontal)
             objects = [HitObject(o.kind, o.time, 512 - o.x, o.y, o.end_time, [(512 - x, y) for x, y in o.path],
                                  list(o.lengths), o.slides, o.new_combo) for o in objects]
-        return Beatmap(self.title, self.version, cs, ar, od, objects, self.leniency).stacked()
+        return Beatmap(self.title, self.version, cs, ar, od, objects, self.leniency, beats=self.beats).stacked()
 
     def stacked(self):
         """Apply osu!'s note stacking (format v6+): notes at the same spot in quick succession are
@@ -121,7 +131,7 @@ class Beatmap:
             d = -h * step
             result.append(HitObject(obj.kind, obj.time, obj.x + d, obj.y + d, obj.end_time,
                                     [(x + d, y + d) for x, y in obj.path], list(obj.lengths), obj.slides, obj.new_combo))
-        return Beatmap(self.title, self.version, self.cs, self.ar, self.od, result, self.leniency, raw)
+        return Beatmap(self.title, self.version, self.cs, self.ar, self.od, result, self.leniency, raw, self.beats)
 
 
 def flip_object(o):
@@ -289,7 +299,8 @@ def parse(text):
         else:
             parsed.append(HitObject('circle', time, x, y, time, new_combo=combo))
     return Beatmap(meta.get('Title', '?'), meta.get('Version', '?'), cs, ar, od, parsed,
-                   float(diff.get('StackLeniency', 0.7))).stacked()
+                   float(diff.get('StackLeniency', 0.7)),
+                   beats=[(t, v) for t, v, red in timing if red and v > 0]).stacked()
 
 
 def load(path):
