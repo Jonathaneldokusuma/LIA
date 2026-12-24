@@ -57,6 +57,7 @@
       if (!event.improved && !event.close && (deathsSinceComment < 2 || quiet < 6000)) return;
     }
     if (event.type === 'progress' && quiet < 9000) return;
+    if (event.type === 'mode' && (quiet < 6000 || event.mode === 'cube')) return;
     event = {...event, streak: deathsSinceComment};
     deathsSinceComment = 0; lastComment = Date.now();
     try {
@@ -89,7 +90,10 @@
         }
         if (event.type === 'stopped') status(`Stopped. Best ${event.best} s after ${event.attempts} attempts.`);
         if (event.type === 'error') status(event.message);
-        if (event.type === 'look') el('gdEyes').textContent = event.bright < 8
+        if (event.type === 'mode') status(`Mode: ${event.mode}`);
+        if (event.type === 'win') status(`She beat it after ${event.attempts} attempts!`);
+        if (event.type === 'ready' && event.bridge) el('gdEyes').textContent = 'Connected to the Lia Bridge mod: exact deaths and modes.';
+        if (event.type === 'look' && !event.bridge) el('gdEyes').textContent = event.bright < 8
           ? 'She sees a black screen: switch Geometry Dash to windowed or borderless.'
           : `What she sees: brightness ${event.bright}, movement ${event.change}, ${event.playing ? `in an attempt (${event.t} s)` : 'waiting for a level to start'}`;
         react(event);

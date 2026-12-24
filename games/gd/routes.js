@@ -54,6 +54,8 @@ const describe = e => ({
   progress: e.t > e.best - 2 && e.best > 0
     ? `You are ${e.t} seconds into a Geometry Dash attempt, close to your best of ${e.best} seconds. Nervous and excited.`
     : `You are alive ${e.t} seconds into Geometry Dash attempt ${e.attempt}. Say something while you play (focus, the music, the level, a joke).`,
+  mode: `In Geometry Dash you just switched to ${e.mode} mode${e.mode === 'ship' || e.mode === 'wave' ? ', the part you have to fly by holding' : ''}.`,
+  win: `You BEAT the Geometry Dash level after ${e.attempts} attempts! Celebrate.`,
   stopped: `You stopped practising Geometry Dash. Best: ${e.best} seconds after ${e.attempts} attempts.`,
   error: `Geometry Dash problem: ${e.message}`
 })[e.type];
