@@ -81,6 +81,34 @@ def clean_vocals(path, out):
     return float(np.mean(~open_))
 
 
+def remove_echo(path, out):
+    """Separated vocals keep the song's echo and reverb; she would re-sing those tails
+    as extra voices. UVR-DeEcho-DeReverb keeps only the dry voice (her mix adds a room back)."""
+    from audio_separator.separator import Separator
+    with tempfile.TemporaryDirectory(prefix='lia-dry-', dir=os.path.dirname(out)) as scratch:
+        sep = Separator(model_file_dir=os.path.join(root, 'models', 'uvr'), output_dir=scratch, output_format='WAV')
+        sep.load_model('UVR-DeEcho-DeReverb.pth')
+        files = sep.separate(path)
+        dry = next(f for f in files if 'No Reverb' in f)
+        os.replace(os.path.join(scratch, dry), out)
+    import gc, torch
+    del sep; gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def prepare_vocals(stems):
+    """raw (demucs) -> dry (no echo) -> vocals.wav (no hiss). Skips steps already done."""
+    raw, dry, vocals = (os.path.join(stems, n) for n in ('vocals_raw.wav', 'vocals_dry.wav', 'vocals.wav'))
+    if not os.path.exists(raw):
+        os.replace(vocals, raw)
+    if not os.path.exists(dry):
+        step('taking the echo out of the vocals')
+        remove_echo(raw, dry)
+        step('cleaning hiss and crackle out of the vocals')
+        clean_vocals(dry, vocals)
+
+
 def octave_shift(vocals):
     """Whole octaves only, so she stays in key with the music. Her model is trained on
     speech and cracks when pushed high, so she goes up an octave only for really low
@@ -160,11 +188,8 @@ def main(argv=None):
     stems = os.path.join(args.out, 'stems')
     os.makedirs(stems, exist_ok=True)
     if args.stage == 'pitch':     # re-sing an old cover: clean it if it predates cleaning, pick the pitch
-        raw, vocals = os.path.join(stems, 'vocals_raw.wav'), os.path.join(stems, 'vocals.wav')
-        if not os.path.exists(raw):
-            step('cleaning hiss and crackle out of the vocals')
-            os.replace(vocals, raw)
-            clean_vocals(raw, vocals)
+        vocals = os.path.join(stems, 'vocals.wav')
+        prepare_vocals(stems)
         pitch = octave_shift(vocals) if args.pitch == 'auto' else int(args.pitch)
         print(f'COVER_PITCH={pitch}', flush=True)
     elif args.stage == 'separate':
@@ -173,8 +198,7 @@ def main(argv=None):
             vocals, music = separate(os.path.abspath(args.song), scratch)
             os.replace(vocals, os.path.join(stems, 'vocals_raw.wav'))
             os.replace(music, os.path.join(stems, 'music.wav'))
-        step('cleaning hiss and crackle out of the vocals')
-        clean_vocals(os.path.join(stems, 'vocals_raw.wav'), os.path.join(stems, 'vocals.wav'))
+        prepare_vocals(stems)
         pitch = octave_shift(os.path.join(stems, 'vocals.wav')) if args.pitch == 'auto' else int(args.pitch)
         with open(os.path.join(args.out, 'info.json'), 'w', encoding='utf-8') as f:
             json.dump({'song': args.title or os.path.basename(args.song), 'pitch': pitch}, f)
