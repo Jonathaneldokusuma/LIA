@@ -20,29 +20,61 @@ function list() {
     .sort((a, b) => b.made - a.made);
 }
 
-function makeCover(id, song, pitch, title) {
-  job = {id, song: title, step: 'starting', done: false};
-  const child = spawn(PYTHON, ['-u', path.join(root, 'voice', 'cover.py'), '--song', song, '--out', path.join(COVERS, id), '--pitch', pitch, '--title', title],
-    {cwd: path.join(root, 'voice'), windowsHide: true});
-  let buffer = '', last = '';
-  child.stdout.on('data', chunk => {
-    buffer += chunk;
-    const lines = buffer.split(/\r?\n/); buffer = lines.pop();
-    for (const line of lines) {
-      if (line.startsWith('COVER_STEP ')) job.step = line.slice(11);
-      const part = line.match(/^RVC_CHUNK (\d+)\/(\d+)/);
-      if (part) job.step = `singing it in her voice (${Math.round(100 * part[1] / part[2])}%)`;
-    }
-  });
-  child.stderr.on('data', chunk => { const text = String(chunk).trim().split(/\r?\n/).pop(); if (text && !/%\||it\/s|INFO/.test(text)) last = text; });
-  child.on('exit', code => {
-    job.done = true;
-    if (code) job.error = `The cover failed: ${last || 'code ' + code}`;
-    fs.rm(song, {force: true}, () => {});
+// A short-lived python step (separate / mix); resolves with its stdout lines.
+function stage(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON, ['-u', path.join(root, 'voice', 'cover.py'), ...args], {cwd: path.join(root, 'voice'), windowsHide: true});
+    let out = '', last = '';
+    child.stdout.on('data', chunk => {
+      out += chunk;
+      for (const line of String(chunk).split(/\r?\n/)) if (line.startsWith('COVER_STEP ')) job.step = line.slice(11);
+    });
+    child.stderr.on('data', chunk => {
+      const text = String(chunk).trim().split(/\r?\n/).filter(l => /error|exception|failed/i.test(l) && !/HF_TOKEN|HF Hub/.test(l)).pop();
+      if (text) last = text;
+    });
+    child.on('exit', code => code ? reject(new Error(last || 'code ' + code)) : resolve(out));
   });
 }
 
-export async function singRoute(req, res) {
+// A song needs the RAM and GPU that Ollama's loaded model holds; it reloads on the next chat.
+async function unloadOllama() {
+  const host = process.env.OLLAMA_HOST ? (/^https?:/.test(process.env.OLLAMA_HOST) ? process.env.OLLAMA_HOST : 'http://' + process.env.OLLAMA_HOST) : 'http://127.0.0.1:11434';
+  try {
+    const {models = []} = await fetch(host + '/api/ps').then(r => r.json());
+    for (const {name} of models) await fetch(host + '/api/generate', {method: 'POST', body: JSON.stringify({model: name, keep_alive: 0})});
+    if (models.length) await new Promise(done => setTimeout(done, 1500));
+  } catch {}
+}
+
+// Separate in its own process, re-sing on Lia's already-loaded voice worker (no second
+// copy of the model in memory), then mix.
+async function makeCover(id, song, pitch, title, rvcWorker) {
+  job = {id, song: title, step: 'starting', done: false};
+  const out = path.join(COVERS, id);
+  try {
+    job.step = 'making room (Ollama unloads until your next chat)';
+    await unloadOllama();
+    const separated = await stage(['--stage', 'separate', '--song', song, '--out', out, '--pitch', pitch, '--title', title]);
+    const shift = (separated.match(/COVER_PITCH=(-?\d+)/) || [, '0'])[1];
+    job.step = 'singing it in her voice';
+    rvcWorker.close();   // restart her voice now that the GPU is free, so it runs there
+    rvcWorker.onProgress = line => { const [, n, of] = line.match(/(\d+)\/(\d+)/) || []; if (of) job.step = `singing it in her voice (${Math.round(100 * n / of)}%)`; };
+    const seconds = fs.statSync(path.join(out, 'stems', 'vocals.wav')).size / 176400;
+    await rvcWorker.run(['--input', path.join(out, 'stems', 'vocals.wav'), '--output', path.join(out, 'vocals.wav'),
+      '--model', path.join(root, 'amiya_255e_9690s.pth'), '--pitch', shift, '--method', 'rmvpe'], Math.max(600000, seconds * 20000));
+    await stage(['--stage', 'mix', '--out', out]);
+  } catch (error) {
+    job.error = 'The cover failed: ' + (error.message || error);
+    if (/paging file|memory/i.test(job.error)) job.error += ' — the PC ran out of memory. Close some programs (or unload Ollama models) and try again.';
+  } finally {
+    rvcWorker.onProgress = undefined;
+    job.done = true;
+    fs.rm(song, {force: true}, () => {});
+  }
+}
+
+export async function singRoute(req, res, {rvcWorker}) {
   if (!req.url.startsWith('/api/sing/')) return false;
   const url = new URL(req.url, 'http://x');
   const route = decodeURIComponent(url.pathname).slice('/api/sing'.length);
@@ -67,7 +99,7 @@ export async function singRoute(req, res) {
     }
     await new Promise(done => file.end(done));
     const pitch = /^(auto|-?\d{1,2})$/.test(url.searchParams.get('pitch') || '') ? url.searchParams.get('pitch') : 'auto';
-    makeCover(id, song, pitch, name);
+    makeCover(id, song, pitch, name, rvcWorker);
     return send(200, {ok: true, id}), true;
   }
   const file = route.match(/^\/file\/([\w\- ()]+)\/(cover|vocals)\.wav$/);

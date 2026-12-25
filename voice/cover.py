@@ -28,8 +28,8 @@ def separate(song, scratch):
     """Demucs htdemucs, two stems. Returns (vocals, music) wav paths."""
     import demucs.separate
     import torch
-    device = 'cuda' if torch.cuda.is_available() and torch.cuda.mem_get_info()[0] > 1500 * 2**20 else 'cpu'
-    args = ['--two-stems', 'vocals', '-n', 'htdemucs', '-d', device, '-o', scratch, '--filename', '{stem}.{ext}', song]
+    device = 'cuda' if torch.cuda.is_available() and torch.cuda.mem_get_info()[0] > 1200 * 2**20 else 'cpu'
+    args = ['--two-stems', 'vocals', '-n', 'htdemucs', '-d', device, '--segment', '7', '-o', scratch, '--filename', '{stem}.{ext}', song]
     try:
         demucs.separate.main(args)
     except RuntimeError as error:
@@ -45,10 +45,18 @@ def separate(song, scratch):
     return os.path.join(folder, 'vocals.wav'), os.path.join(folder, 'no_vocals.wav')
 
 
+def voiced_median(path, seconds=90):
+    import parselmouth
+    audio, rate = sf.read(path, dtype='float32', always_2d=True, frames=int(seconds * sf.info(path).samplerate))
+    pitch = parselmouth.Sound(audio.mean(axis=1).astype('float64'), rate).to_pitch_ac(pitch_floor=65, pitch_ceiling=600)
+    voiced = pitch.selected_array['frequency']
+    voiced = voiced[voiced > 0]
+    return float(np.median(voiced)) if len(voiced) >= 5 else None
+
+
 def octave_shift(vocals):
     """Whole octaves only, so her voice stays in key with the music."""
-    from rvc_convert import _voiced_median
-    target, current = _voiced_median(REFERENCE), _voiced_median(vocals)
+    target, current = voiced_median(REFERENCE), voiced_median(vocals)
     if not target or not current:
         return 0
     return int(np.clip(round(np.log2(target / current)), -1, 1)) * 12
@@ -75,31 +83,36 @@ def mix(lia_vocals, music, out, vocal_gain=1.0):
 
 
 def main(argv=None):
+    """--stage separate: song -> stems/vocals.wav + stems/music.wav and the pitch to use.
+    (Lia's voice worker in server.js then turns stems/vocals.wav into vocals.wav.)
+    --stage mix: vocals.wav + stems/music.wav -> cover.wav. Each stage is its own short
+    process, so a whole song never needs a second copy of her voice model in memory."""
     parser = argparse.ArgumentParser()
-    parser.add_argument('--song', required=True)
+    parser.add_argument('--stage', choices=['separate', 'mix'], required=True)
     parser.add_argument('--out', required=True)
+    parser.add_argument('--song')
     parser.add_argument('--pitch', default='auto', help='auto, or semitones (use 12/-12 to stay in key)')
     parser.add_argument('--title')
     parser.add_argument('--vocal-gain', type=float, default=1.0)
     args = parser.parse_args(argv)
-    os.makedirs(args.out, exist_ok=True)
-    sys.path.insert(0, here)
-    with tempfile.TemporaryDirectory(prefix='lia-cover-', dir=args.out) as scratch:
+    stems = os.path.join(args.out, 'stems')
+    os.makedirs(stems, exist_ok=True)
+    if args.stage == 'separate':
         step('separating the vocals from the music')
-        vocals, music = separate(os.path.abspath(args.song), scratch)
-        pitch = octave_shift(vocals) if args.pitch == 'auto' else int(args.pitch)
-        step(f'singing it in her voice (pitch {pitch:+d})')
-        import rvc_convert
-        import torch
-        rvc_convert._thread_setup = True        # a whole song: use every core if it ends up on the CPU
-        torch.set_num_threads(max(2, (os.cpu_count() or 4) - 1))
-        lia = os.path.join(args.out, 'vocals.wav')
-        rvc_convert.main(['--input', vocals, '--output', lia, '--model', MODEL, '--pitch', str(pitch), '--method', 'rmvpe'])
+        with tempfile.TemporaryDirectory(prefix='lia-cover-', dir=args.out) as scratch:
+            vocals, music = separate(os.path.abspath(args.song), scratch)
+            os.replace(vocals, os.path.join(stems, 'vocals.wav'))
+            os.replace(music, os.path.join(stems, 'music.wav'))
+        pitch = octave_shift(os.path.join(stems, 'vocals.wav')) if args.pitch == 'auto' else int(args.pitch)
+        with open(os.path.join(args.out, 'info.json'), 'w', encoding='utf-8') as f:
+            json.dump({'song': args.title or os.path.basename(args.song), 'pitch': pitch}, f)
+        print(f'COVER_PITCH={pitch}', flush=True)
+    else:
         step('mixing her voice with the music')
-        mix(lia, music, os.path.join(args.out, 'cover.wav'), args.vocal_gain)
-    with open(os.path.join(args.out, 'info.json'), 'w', encoding='utf-8') as f:
-        json.dump({'song': args.title or os.path.basename(args.song), 'pitch': pitch}, f)
-    print('COVER_OUTPUT=' + os.path.abspath(args.out), flush=True)
+        mix(os.path.join(args.out, 'vocals.wav'), os.path.join(stems, 'music.wav'), os.path.join(args.out, 'cover.wav'), args.vocal_gain)
+        import shutil
+        shutil.rmtree(stems, ignore_errors=True)
+        print('COVER_OUTPUT=' + os.path.abspath(args.out), flush=True)
 
 
 if __name__ == '__main__':

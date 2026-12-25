@@ -14,6 +14,7 @@ export class VoiceWorker {
     this.child = child; this.errors = '';
     this.armIdle();
     createInterface({input:child.stdout}).on('line', line => {
+      if (line.startsWith('RVC_CHUNK ')) this.onProgress?.(line);
       if (!line.startsWith('LIA_RVC_RESULT ')) return;
       try {
         const result = JSON.parse(line.slice(15));

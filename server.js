@@ -133,7 +133,7 @@ const server = http.createServer(async (req, res) => {
     if (await osuRoute(req, res, {model, persona})) return;
     if (await watchRoute(req, res, {model, persona})) return;
     if (await gdRoute(req, res, {model, persona})) return;
-    if (await singRoute(req, res)) return;
+    if (await singRoute(req, res, {rvcWorker})) return;
     if (req.method === 'POST' && req.url === '/api/chat') {
       let raw = '';
       for await (const chunk of req) { raw += chunk; if (Buffer.byteLength(raw) > 2600000) return send(res, 413, JSON.stringify({error: 'Conversation or image is too large.'})); }
