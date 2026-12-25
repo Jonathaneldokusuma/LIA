@@ -12,7 +12,7 @@
       <button id="singPick" type="button"><i data-lucide="music"></i>Choose a song…</button>
       <input id="singFile" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.opus" hidden>
       <label title="Auto moves her by whole octaves so she stays in key with the music">Pitch <select id="singPitch">
-        <option value="auto">Auto (her natural range)</option><option value="12">Octave up (male singer)</option><option value="0">Same as singer</option><option value="-12">Octave down</option></select></label>
+        <option value="auto">Auto (her natural range)</option><option value="12">Octave up (male singer)</option><option value="24">Two octaves up (deep male singer)</option><option value="0">Same as singer</option><option value="-12">Octave down</option></select></label>
       <button id="singStop" type="button" hidden><i data-lucide="square"></i>Stop singing</button>
     </div>
     <p class="osu-safety"><span>Everything runs on this computer: the song is split into vocals and music, and the vocals are re-sung in Lia's voice. A 4-minute song takes a few minutes. Keep covers for yourself: posting them can break the song's copyright.</span></p>
@@ -52,7 +52,7 @@
         if (!response.ok) return status(data.error || 'Could not re-sing it.');
         stop(); poll = setTimeout(refresh, 500);
       };
-      const pitch = cover.pitch ? ` (${cover.pitch > 0 ? 'octave up' : 'octave down'})` : '';
+      const pitch = cover.pitch ? ` (${{24: 'two octaves up', 12: 'octave up', '-12': 'octave down'}[cover.pitch] || cover.pitch})` : '';
       item.append(cover.song.replace(/\.[^.]+$/, '') + pitch + ' ', play, redo, remove);
       return item;
     }));
