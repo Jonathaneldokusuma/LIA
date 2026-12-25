@@ -68,7 +68,7 @@ async function makeCover(id, song, pitch, title, rvcWorker) {
     const seconds = fs.statSync(path.join(out, 'stems', 'vocals.wav')).size / 176400;
     await rvcWorker.run(['--input', path.join(out, 'stems', 'vocals.wav'), '--output', path.join(out, 'vocals.wav'),
       '--model', path.join(root, VOICE().model), '--index', VOICE().index ? path.join(root, VOICE().index) : '', '--index-rate', '0.6', '--pitch', shift, '--method', 'rmvpe',
-      '--chunk-seconds', '8', '--protect', '0.33', '--rms-mix', '0.25', '--filter-radius', '3'], Math.max(600000, seconds * 20000));
+      '--chunk-seconds', '8', '--protect', '0.33', '--rms-mix', '0.25', '--filter-radius', '3', '--fit-range', '200:500'], Math.max(600000, seconds * 20000));
     await stage(['--stage', 'mix', '--out', out]);
   } catch (error) {
     job.error = 'The cover failed: ' + (error.message || error);

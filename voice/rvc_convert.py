@@ -66,6 +66,28 @@ def tidy_f0(f0, rate=100):
     return f0
 
 
+_fit = None   # (shift, low_hz, high_hz) while singing a cover
+
+
+def fit_range(f0, shift, low, high, rate=100):
+    """Per phrase, sing it an octave lower (or higher) when the shifted melody would
+    leave her voice's range: her model squeaks above ~500 Hz. Whole octaves keep the key;
+    a phrase = voiced notes with gaps under 250 ms."""
+    f0 = f0.copy(); voiced = f0 > 0
+    idx = np.flatnonzero(voiced)
+    if not len(idx):
+        return f0
+    breaks = np.flatnonzero(np.diff(idx) > rate * .25)
+    for part in np.split(idx, breaks + 1):
+        target = f0[part] * 2 ** (shift / 12)
+        top, mid = np.percentile(target, 90), np.median(target)
+        if top > high and mid / 2 >= low * .85:
+            f0[part] /= 2
+        elif mid < low and np.percentile(target, 90) * 2 <= high:
+            f0[part] *= 2
+    return f0
+
+
 def _install_f0_tidy():
     from rvc_python.lib import rmvpe
     if getattr(rmvpe.RMVPE.infer_from_audio, '_lia', False):
@@ -73,7 +95,8 @@ def _install_f0_tidy():
     original = rmvpe.RMVPE.infer_from_audio
 
     def infer(self, audio, thred=0.03):
-        return tidy_f0(original(self, audio, thred=thred))
+        f0 = tidy_f0(original(self, audio, thred=thred))
+        return fit_range(f0, *_fit) if _fit else f0
     infer._lia = True
     rmvpe.RMVPE.infer_from_audio = infer
 
@@ -144,6 +167,7 @@ def main(argv=None):
     parser.add_argument("--protect", type=float, default=0.33)
     parser.add_argument("--rms-mix", type=float, default=1)
     parser.add_argument("--filter-radius", type=int, default=3)
+    parser.add_argument("--fit-range", help="low:high Hz she can sing; phrases outside move by an octave")
     args = parser.parse_args(argv)
 
     # Keep only one generated voice file to avoid accumulating large WAVs.
@@ -178,6 +202,8 @@ def main(argv=None):
         pitch = int(np.clip(np.rint(12 * np.log2(args.target_hz / current)), -12, 12)) if current else 0
     else:
         pitch = reference_pitch(args.input, args.reference) if args.reference else args.pitch
+    global _fit
+    _fit = (pitch, *map(float, args.fit_range.split(':'))) if args.fit_range else None
     rvc.set_params(f0method=args.method, index_rate=args.index_rate if args.index else 0, protect=args.protect,
                    rms_mix_rate=args.rms_mix, f0up_key=pitch, filter_radius=args.filter_radius)
     ranges = list(chunk_ranges(len(source), source_rate, seconds=args.chunk_seconds,
