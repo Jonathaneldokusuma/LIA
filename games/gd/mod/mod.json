@@ -3,7 +3,7 @@
   "gd": { "win": "2.2091" },
   "id": "jonathaneldo.lia-bridge",
   "name": "Lia Bridge",
-  "version": "v1.0.3",
+  "version": "v1.0.4",
   "developer": "Jonathan Eldo",
   "description": "Lets Lia, a local AI companion, practise levels: reports deaths and game mode, replays her inputs frame-exactly."
 }

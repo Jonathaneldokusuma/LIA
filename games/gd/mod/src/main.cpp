@@ -86,33 +86,46 @@ void startAttempt(PlayLayer* play) {
 }
 
 class $modify(LiaGameLayer, GJBaseGameLayer) {
+    // Her presses, checked on every PHYSICS step (240 a second) instead of once per drawn
+    // frame (~100 on a slower PC). Per-frame presses could land a frame early or late, so a
+    // jump she had learned sometimes failed; per physics step it lands identically every time.
+    void runPlan(PlayLayer* play) {
+        if (play->m_player1) levelTime = play->m_player1->getPositionX() / 311.58;
+        if (holding && levelTime >= releaseAt) {
+            this->handleButton(false, 1, true);
+            holding = false;
+        }
+        while (next < plan.size() && levelTime >= plan[next].at) {
+            auto const& p = plan[next++];
+            double y = play->m_player1 ? play->m_player1->getPositionY() : 0.0;
+            // A press learned on another route (a different height here) is not for this one.
+            if (p.y >= 0 && std::abs(y - p.y) > 45.0) continue;
+            if (holding) this->handleButton(false, 1, true);   // tap again
+            this->handleButton(true, 1, true);
+            holding = true;
+            releaseAt = p.at + p.hold;
+            event(fmt::format("press {:.4f} {:.4f} {:.1f}", p.at, p.hold, y));
+        }
+        if (play->m_player1) highest = std::max(highest, (double)play->m_player1->getPositionY());
+    }
+
+    bool mine(PlayLayer* play) {
+        return play && static_cast<GJBaseGameLayer*>(play) == this && !dead && !play->m_isPaused;
+    }
+
+    void processCommands(float dt) {
+        auto play = PlayLayer::get();
+        if (mine(play)) runPlan(play);
+        GJBaseGameLayer::processCommands(dt);
+    }
+
     void update(float dt) {
         auto play = PlayLayer::get();
         if (play && play != current && static_cast<GJBaseGameLayer*>(play) == this) {
             current = play;
             startAttempt(play);
         }
-        if (play && static_cast<GJBaseGameLayer*>(play) == this && !dead && !play->m_isPaused) {
-            // Her "clock" is how far along the level she is (x position, in seconds at normal
-            // speed). Unlike summed frame times it is identical every attempt, so a learned
-            // press always lands at the same spot.
-            if (play->m_player1) levelTime = play->m_player1->getPositionX() / 311.58;
-            if (holding && levelTime >= releaseAt) {
-                this->handleButton(false, 1, true);
-                holding = false;
-            }
-            while (next < plan.size() && levelTime >= plan[next].at) {
-                auto const& p = plan[next++];
-                double y = play->m_player1 ? play->m_player1->getPositionY() : 0.0;
-                // A press learned on another route (a different height here) is not for this one.
-                if (p.y >= 0 && std::abs(y - p.y) > 45.0) continue;
-                if (holding) this->handleButton(false, 1, true);   // tap again
-                this->handleButton(true, 1, true);
-                holding = true;
-                releaseAt = p.at + p.hold;
-                event(fmt::format("press {:.4f} {:.4f} {:.1f}", p.at, p.hold, y));
-            }
-            if (play->m_player1) highest = std::max(highest, (double)play->m_player1->getPositionY());
+        if (mine(play)) {
             std::string mode = modeOf(play->m_player1);
             if (mode != lastMode) {
                 lastMode = mode;
