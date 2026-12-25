@@ -37,6 +37,10 @@ def separate(song, scratch):
             raise
         print(f'demucs GPU failed ({error}); using CPU', file=sys.stderr, flush=True)
         demucs.separate.main(args[:4] + ['-d', 'cpu'] + args[6:])
+    import gc
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()   # hand the GPU back so RVC can use it too
     folder = os.path.join(scratch, 'htdemucs')
     return os.path.join(folder, 'vocals.wav'), os.path.join(folder, 'no_vocals.wav')
 
@@ -86,6 +90,9 @@ def main(argv=None):
         pitch = octave_shift(vocals) if args.pitch == 'auto' else int(args.pitch)
         step(f'singing it in her voice (pitch {pitch:+d})')
         import rvc_convert
+        import torch
+        rvc_convert._thread_setup = True        # a whole song: use every core if it ends up on the CPU
+        torch.set_num_threads(max(2, (os.cpu_count() or 4) - 1))
         lia = os.path.join(args.out, 'vocals.wav')
         rvc_convert.main(['--input', vocals, '--output', lia, '--model', MODEL, '--pitch', str(pitch), '--method', 'rmvpe'])
         step('mixing her voice with the music')
