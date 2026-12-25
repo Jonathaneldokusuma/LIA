@@ -14,7 +14,7 @@
       <button id="gdPlay" type="button"><i data-lucide="play"></i>Let Lia practise</button>
       <button id="gdStop" type="button" hidden><i data-lucide="square"></i>Stop (F10)</button>
     </div>
-    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level. Stuck on a hard part? Press jump yourself during her attempt: she hands you control and copies what you do. by its name if you type one, or by how it starts if you don't. Don't use her runs for leaderboards or verifying levels.</span></p>
+    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level. Stuck on a hard part? Press jump yourself during her attempt: she hands you control and copies what you do. She recognises the level by its name if you type one, or by how it starts if you don't. Don't use her runs for leaderboards or verifying levels.</span></p>
     <p id="gdStatus" role="status"></p>
     <p id="gdEyes" class="gd-eyes"></p>
     <div class="osu-grid">
