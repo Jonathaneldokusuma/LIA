@@ -113,10 +113,10 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
         return play && static_cast<GJBaseGameLayer*>(play) == this && !dead && !play->m_isPaused;
     }
 
-    void processCommands(float dt) {
+    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto play = PlayLayer::get();
         if (mine(play)) runPlan(play);
-        GJBaseGameLayer::processCommands(dt);
+        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
 
     void update(float dt) {
