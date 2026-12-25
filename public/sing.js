@@ -59,39 +59,57 @@
   }
 
   // The mix goes to the speakers; her separate vocal track (silent) drives the mouth.
-  function perform(cover) {
+  // Mouth track: loudness + brightness of her own vocals every 20 ms, read once before
+  // she sings, then followed by the song's clock (no live analyser that can stall).
+  async function mouthTrack(url) {
+    const data = await fetch(url).then(r => r.arrayBuffer());
+    const context = new OfflineAudioContext(1, 1, 44100);
+    const audio = (await context.decodeAudioData(data)).getChannelData(0);
+    const step = Math.round(context.sampleRate * 0.02), frames = Math.floor(audio.length / step);
+    const level = new Float32Array(frames), form = new Float32Array(frames);
+    let peak = 1e-6;
+    for (let f = 0; f < frames; f++) {
+      let energy = 0, crossings = 0;
+      for (let i = f * step, end = i + step; i < end; i++) { energy += audio[i] * audio[i]; if (i && (audio[i] >= 0) !== (audio[i - 1] >= 0)) crossings++; }
+      level[f] = Math.sqrt(energy / step); peak = Math.max(peak, level[f]);
+      form[f] = crossings / step;               // bright vowels (i, e) cross zero more often than o, u
+    }
+    for (let f = 0; f < frames; f++) {
+      const open = level[f] / (peak * 0.8);
+      level[f] = open < 0.08 ? 0 : Math.min(1, Math.pow(open, 1.3) * 1.2);
+      form[f] = Math.max(-1, Math.min(1, (form[f] - 0.04) * 25));
+    }
+    return {level, form};
+  }
+
+  async function perform(cover, startAt = 0) {
     if (!cover) return;
     stop();
     const base = '/api/sing/file/' + encodeURIComponent(cover.id);
-    const song = new Audio(base + '/cover.wav'), vocals = new Audio(base + '/vocals.wav');
-    const context = new AudioContext(), analyser = context.createAnalyser(), silent = context.createGain();
-    analyser.fftSize = 256; silent.gain.value = 0;
-    context.createMediaElementSource(vocals).connect(analyser); analyser.connect(silent); silent.connect(context.destination);
-    const samples = new Uint8Array(analyser.fftSize), spectrum = new Uint8Array(analyser.frequencyBinCount);
+    status('Warming up her voice…');
+    let mouth;
+    try { mouth = await mouthTrack(base + '/vocals.wav'); } catch { mouth = {level: new Float32Array(1), form: new Float32Array(1)}; }
+    const song = new Audio(base + '/cover.wav');
+    if (startAt) song.currentTime = startAt;
+    const at = track => { const f = Math.floor(song.currentTime / 0.02); return f < track.length ? track[f] : 0; };
     const before = {level: window.liaMouthLevel, form: window.liaMouthForm};
-    window.liaMouthLevel = () => {
-      if (song.paused) return 0;
-      analyser.getByteTimeDomainData(samples);
-      return Math.min(1, Math.sqrt(samples.reduce((s, v) => s + ((v - 128) / 128) ** 2, 0) / samples.length) * 5);
+    let smooth = 0;
+    const sing = () => {                       // keep her in "speaking" pose while the song plays
+      if (!song.paused) window.liaSpeaking = true;
+      window.liaMouthLevel = () => song.paused ? 0 : (smooth += (at(mouth.level) - smooth) * 0.5);
+      window.liaMouthForm = () => song.paused ? 0 : at(mouth.form);
     };
-    window.liaMouthForm = () => {
-      if (song.paused) return 0;
-      analyser.getByteFrequencyData(spectrum);
-      const hz = context.sampleRate / analyser.fftSize; let low = 0, high = 0;
-      for (let i = 1; i < spectrum.length; i++) { const f = i * hz; if (f >= 200 && f < 900) low += spectrum[i]; else if (f >= 1500 && f < 3500) high += spectrum[i]; }
-      return low + high < 200 ? 0 : Math.max(-1, Math.min(1, (high / (low + high) - 0.35) * 3));
-    };
-    const keep = setInterval(() => { if (Math.abs(vocals.currentTime - song.currentTime) > 0.08) vocals.currentTime = song.currentTime; }, 1000);
+    const keep = setInterval(sing, 250);
     playing = () => {
-      clearInterval(keep); song.pause(); vocals.pause(); context.close();
+      clearInterval(keep); song.pause();
       window.liaMouthLevel = before.level || (() => 0); window.liaMouthForm = before.form || (() => 0);
       window.liaSpeaking = false; el('singStop').hidden = true; playing = undefined;
     };
     song.onended = () => { playing?.(); status('That was fun! Want another one?'); };
-    window.liaSpeaking = true; el('singStop').hidden = false;
+    el('singStop').hidden = false;
     status(`Lia is singing “${cover.song.replace(/\.[^.]+$/, '')}” ♪`);
     const mood = document.getElementById('moodText'); if (mood) mood.textContent = 'singing ♪';
-    Promise.all([song.play(), vocals.play()]).catch(error => { playing?.(); status('Could not play: ' + error.message); });
+    song.play().then(sing).catch(error => { playing?.(); status('Could not play: ' + error.message + ' — press Sing it.'); });
   }
   function stop() { playing?.(); }
   el('singStop').onclick = () => { stop(); status('Stopped.'); };

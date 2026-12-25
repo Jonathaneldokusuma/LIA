@@ -72,19 +72,44 @@ def load(path, rate):
     return audio
 
 
+def polish(voice, rate):
+    """Make a dry RVC vocal sit in a produced track: cut rumble and harsh highs,
+    even out loudness, and add a short stereo room so she is not 'pasted on top'."""
+    from scipy.signal import butter, sosfilt, fftconvolve
+    mono = voice[:, 0]
+    mono = sosfilt(butter(2, 110, 'highpass', fs=rate, output='sos'), mono)
+    mono = sosfilt(butter(2, 11000, 'lowpass', fs=rate, output='sos'), mono)
+    # gentle compressor (3:1 over -24 dBFS, 10 ms attack / 120 ms release)
+    level = np.abs(mono); env = np.zeros_like(level); a, r, e = np.exp(-1 / (.01 * rate)), np.exp(-1 / (.12 * rate)), 0.0
+    for i in range(0, len(level), 64):            # block-wise to stay fast in Python
+        peak = level[i:i + 64].max()
+        e = a * e + (1 - a) * peak if peak > e else r * e + (1 - r) * peak
+        env[i:i + 64] = e
+    threshold = 10 ** (-24 / 20)
+    gain = np.where(env > threshold, (threshold * (env / threshold) ** (1 / 3)) / np.maximum(env, 1e-9), 1)
+    dry = mono * gain
+    # small room: decaying noise impulse, different per side for width
+    rng = np.random.default_rng(7); t = np.arange(int(rate * 1.2)) / rate
+    room = [rng.standard_normal(len(t)) * np.exp(-t / 0.35) for _ in range(2)]
+    room = [sosfilt(butter(1, 5000, 'lowpass', fs=rate, output='sos'), ir) for ir in room]
+    wet = np.stack([fftconvolve(dry, ir)[:len(dry)] for ir in room], axis=1)
+    wet *= np.sqrt(np.mean(dry ** 2)) / max(np.sqrt(np.mean(wet ** 2)), 1e-9)
+    return (dry[:, None] * 0.82 + wet * 0.28).astype(np.float32)
+
+
 def mix(lia_vocals, music, out, vocal_gain=1.0):
     rate = sf.info(music).samplerate
     backing = load(music, rate)
     voice = load(lia_vocals, rate).mean(axis=1, keepdims=True)
     length = min(len(backing), len(voice))
-    backing, voice = backing[:length], voice[:length]
+    backing, voice = backing[:length], polish(voice[:length], rate)
     # Put her ~2 dB over the music while she sings, so the words come through.
     frame = rate // 10
     loud = lambda x: np.sqrt(np.mean(x[:len(x) // frame * frame].reshape(-1, frame, x.shape[1]) ** 2, axis=(1, 2)) + 1e-12)
     v, m = loud(voice), loud(backing)
     singing = v > np.percentile(v, 60) * 0.3
     gain = 10 ** (2 / 20) * np.median(m[singing]) / max(np.median(v[singing]), 1e-6) if singing.any() else 1
-    song = backing + voice * float(np.clip(gain * vocal_gain, 0.5, 6))
+    song = backing + voice * float(np.clip(gain * vocal_gain, 0.5, 6))  # voice is stereo now
     peak = float(np.max(np.abs(song))) or 1
     if peak > .95:
         song *= .95 / peak
