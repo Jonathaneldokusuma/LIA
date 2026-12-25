@@ -81,20 +81,28 @@ def clean_vocals(path, out):
     return float(np.mean(~open_))
 
 
-def remove_echo(path, out):
-    """Separated vocals keep the song's echo and reverb; she would re-sing those tails
-    as extra voices. UVR-DeEcho-DeReverb keeps only the dry voice (her mix adds a room back)."""
+def uvr(model, path, out, keep):
+    """Run one UVR model (audio-separator) and keep the stem whose name contains `keep`."""
     from audio_separator.separator import Separator
-    with tempfile.TemporaryDirectory(prefix='lia-dry-', dir=os.path.dirname(out)) as scratch:
+    with tempfile.TemporaryDirectory(prefix='lia-uvr-', dir=os.path.dirname(out)) as scratch:
         sep = Separator(model_file_dir=os.path.join(root, 'models', 'uvr'), output_dir=scratch, output_format='WAV')
-        sep.load_model('UVR-DeEcho-DeReverb.pth')
+        sep.load_model(model)
         files = sep.separate(path)
-        dry = next(f for f in files if 'No Reverb' in f)
-        os.replace(os.path.join(scratch, dry), out)
+        os.replace(os.path.join(scratch, next(f for f in files if f'({keep})' in f)), out)
+        del sep
     import gc, torch
-    del sep; gc.collect()
+    gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def remove_echo(path, out):
+    """Only the lead voice (backing / doubled vocals out), then strong delay-echo and
+    reverb removal: she would otherwise re-sing those as extra, smeared voices."""
+    lead = out + '.lead.wav'
+    uvr('UVR_MDXNET_KARA_2.onnx', path, lead, 'Vocals')
+    uvr('UVR-De-Echo-Aggressive.pth', lead, out, 'No Echo')
+    os.remove(lead)
 
 
 def prepare_vocals(stems):
@@ -103,7 +111,7 @@ def prepare_vocals(stems):
     if not os.path.exists(raw):
         os.replace(vocals, raw)
     if not os.path.exists(dry):
-        step('taking the echo out of the vocals')
+        step('keeping only the lead voice and taking the echo out')
         remove_echo(raw, dry)
         step('cleaning hiss and crackle out of the vocals')
         clean_vocals(dry, vocals)
