@@ -294,8 +294,46 @@ def test_finds_two_changes_to_hit_a_button():
     assert attempt < 599, attempt
 
 
+def test_learns_from_your_demonstration():
+    """You take over at 2.0 s and play to 5.0 s: your presses become her best run."""
+    import threading
+    bridge = tempfile.mkdtemp()
+    lia_gd.BRIDGE = bridge
+    events = os.path.join(bridge, 'events.txt')
+    open(events, 'w').close()
+    seen, stop = [], [False]
+    real = (lia_gd.emit, lia_gd.stop_pressed)
+    lia_gd.emit = lambda kind, text='', **d: seen.append((kind, d))
+    lia_gd.stop_pressed = lambda: stop[0]
+
+    def game():
+        time.sleep(0.3)
+        with open(events, 'a') as f:
+            f.write('start 77 0 0.0000 Demo Level\n')
+            f.write('press 1.0000 0.0600 100.0\n')
+            f.write('hdown 2.1000 100.0\nhup 2.2500\nhdown 3.4000 100.0\nhup 3.4600\n')
+            f.write('death 5.0000 cube 40.0 100.0\n')
+        time.sleep(0.5)
+        stop[0] = True
+
+    t = threading.Thread(target=game); t.start()
+    try:
+        lia_gd.run_bridge('')
+    finally:
+        lia_gd.emit, lia_gd.stop_pressed = real
+        t.join()
+    mem = lia_gd.Memory('Demo Level (77)')
+    print('best after your demo:', [(round(p[0], 2), round(p[1], 2)) for p in mem.best], 'reach', mem.reach)
+    assert mem.reach == 5.0
+    assert [round(p[0], 2) for p in mem.best] == [1.0, 2.1, 3.4]
+    assert round(mem.best[1][1], 2) == 0.15
+    assert any(k == 'shown' for k, _ in seen)
+
+
 
 if __name__ == "__main__":
+    test_learns_from_your_demonstration()
+    print("passed test_learns_from_your_demonstration")
     test_finds_two_changes_to_hit_a_button()
     print("passed test_finds_two_changes_to_hit_a_button")
     test_switches_route_by_changing_an_earlier_hold()

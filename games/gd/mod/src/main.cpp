@@ -65,13 +65,15 @@ size_t next = 0;
 double releaseAt = -1.0;
 bool holding = false;
 bool dead = false;
-double highest = 0.0;          // highest point this attempt (did she reach the upper route?)
+double highest = 0.0;
+bool liaPressing = false;      // set while Lia's own press goes through handleButton
+bool humanPlaying = false;     // the user pressed this attempt: they're showing her how          // highest point this attempt (did she reach the upper route?)
 std::string lastMode;
 PlayLayer* current = nullptr;   // the level being played (a new one = a new level opened)
 }
 
 void startAttempt(PlayLayer* play) {
-    holding = false; dead = false; lastMode.clear(); highest = 0.0;
+    holding = false; dead = false; lastMode.clear(); highest = 0.0; humanPlaying = false;
     plan = loadPlan();
     // Practice mode respawns at a checkpoint: start from there, and skip the presses that
     // belong before it (they'd all fire at once otherwise).
@@ -92,7 +94,7 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
     void runPlan(PlayLayer* play) {
         if (play->m_player1) levelTime = play->m_player1->getPositionX() / 311.58;
         if (holding && levelTime >= releaseAt) {
-            this->handleButton(false, 1, true);
+            liaButton(false);
             holding = false;
         }
         while (next < plan.size() && levelTime >= plan[next].at) {
@@ -100,13 +102,33 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
             double y = play->m_player1 ? play->m_player1->getPositionY() : 0.0;
             // A press learned on another route (a different height here) is not for this one.
             if (p.y >= 0 && std::abs(y - p.y) > 45.0) continue;
-            if (holding) this->handleButton(false, 1, true);   // tap again
-            this->handleButton(true, 1, true);
+            if (holding) liaButton(false);   // tap again
+            liaButton(true);
             holding = true;
             releaseAt = p.at + p.hold;
             event(fmt::format("press {:.4f} {:.4f} {:.1f}", p.at, p.hold, y));
         }
         if (play->m_player1) highest = std::max(highest, (double)play->m_player1->getPositionY());
+    }
+
+    // Every button press goes through here, hers and the user's. The user's presses are a
+    // demonstration: recorded at the same position clock, and her plan stops for this attempt.
+    void handleButton(bool down, int button, bool isPlayer1) {
+        auto play = PlayLayer::get();
+        if (!liaPressing && button == 1 && mine(play)) {
+            if (!humanPlaying && holding) { holding = false; }      // let go of hers, they drive now
+            humanPlaying = true;
+            double x = play->m_player1 ? play->m_player1->getPositionX() / 311.58 : levelTime;
+            double y = play->m_player1 ? play->m_player1->getPositionY() : 0.0;
+            event(fmt::format("{} {:.4f} {:.1f}", down ? "hdown" : "hup", x, y));
+        }
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+    }
+
+    void liaButton(bool down) {
+        liaPressing = true;
+        this->handleButton(down, 1, true);
+        liaPressing = false;
     }
 
     bool mine(PlayLayer* play) {
@@ -115,7 +137,7 @@ class $modify(LiaGameLayer, GJBaseGameLayer) {
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto play = PlayLayer::get();
-        if (mine(play)) runPlan(play);
+        if (mine(play) && !humanPlaying) runPlan(play);
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
 
@@ -146,7 +168,7 @@ class $modify(LiaPlayLayer, PlayLayer) {
         PlayLayer::destroyPlayer(player, object);
         if (object == m_anticheatSpike || dead || !m_player1 || !m_player1->m_isDead) return;
         dead = true;
-        if (holding) { this->handleButton(false, 1, true); holding = false; }
+        if (holding) { liaPressing = true; this->handleButton(false, 1, true); liaPressing = false; holding = false; }
         event(fmt::format("death {:.4f} {} {:.2f} {:.1f}", levelTime, modeOf(m_player1), this->getCurrentPercent(), highest));
     }
 

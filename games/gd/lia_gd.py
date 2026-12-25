@@ -399,6 +399,7 @@ def run_bridge(level):
     position = os.path.getsize(events_file)       # only new events
     started, last_progress, last_mode = None, 0.0, 'cube'
     done = []                                     # presses the game really made this attempt (with height)
+    human = []                                    # presses YOU made this attempt: a demonstration
 
     def write_plan():
         lia.new_attempt()
@@ -436,7 +437,14 @@ def run_bridge(level):
                          best=round(lia.memory.reach, 2), attempts=lia.memory.attempts)
                     write_plan(); lia.memory.attempts -= 1
                 started = time.perf_counter()
-                done = []
+                done, human = [], []
+            elif kind == 'hdown':                         # the user is showing her how
+                at, y = map(float, rest.split()[:2])
+                human.append([at, None, y])
+            elif kind == 'hup':
+                at = float(rest.split()[0])
+                if human and human[-1][1] is None:
+                    human[-1][1] = max(0.02, at - human[-1][0])
             elif kind == 'press':
                 at, hold, y = map(float, rest.split()[:3])
                 done.append((at, hold, y))
@@ -452,6 +460,14 @@ def run_bridge(level):
                 # they belong to another route stay in memory for that route.
                 other_routes = [p for p in lia.memory.best if len(p) > 2 and not any(abs(p[0] - d[0]) < 1e-3 for d in done)]
                 ran = sorted([p for p in done if p[0] < survived] + [p for p in other_routes if p[0] < survived])
+                if human:
+                    # You took over: her presses up to your first one, then exactly yours.
+                    first = human[0][0]
+                    shown = [(t, h if h is not None else 0.06, y) for t, h, y in human if t < survived]
+                    ran = sorted([p for p in ran if p[0] < first - 0.01] + shown)
+                    lia.queue_for = None                  # search fresh from what you showed her
+                    emit('shown', f'you showed me {len(shown)} presses (to {survived:.2f} s)',
+                         presses=len(shown), died=round(survived, 2), best=round(max(survived, lia.memory.reach), 2))
                 better = lia.finish(survived, ran)
                 # Exploring: a run that got somewhere clearly higher than ever before near this
                 # spot (an upper route, a button to hit) becomes the run she works from, even if
@@ -470,6 +486,13 @@ def run_bridge(level):
                      improved=better, close=close, percent=round(percent), mode=lia.mode)
                 write_plan()                      # GD restarts ~1 s later and reads the new plan
                 started = None
+            elif kind == 'win' and human:                 # you finished it: remember the whole run
+                end = float(rest or 0)
+                first = human[0][0]
+                lia.memory.best = sorted([p for p in done if p[0] < first - 0.01] + [(t, h if h is not None else 0.06, y) for t, h, y in human])
+                lia.memory.reach = max(lia.memory.reach, end); lia.memory.save()
+                emit('shown', 'you showed me the rest of the level!', presses=len(human), died=round(end, 2), best=round(lia.memory.reach, 2))
+                write_plan()
             elif kind == 'win':
                 lia.memory.reach = max(lia.memory.reach, float(rest or 0)); lia.memory.save()
                 emit('win', 'I beat it!!', attempts=lia.memory.attempts, best=round(lia.memory.reach, 2))

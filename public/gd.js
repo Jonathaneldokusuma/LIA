@@ -14,7 +14,7 @@
       <button id="gdPlay" type="button"><i data-lucide="play"></i>Let Lia practise</button>
       <button id="gdStop" type="button" hidden><i data-lucide="square"></i>Stop (F10)</button>
     </div>
-    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level, by its name if you type one, or by how it starts if you don't. Don't use her runs for leaderboards or verifying levels.</span></p>
+    <p class="osu-safety"><span>Open the level yourself in <strong>normal mode</strong>, windowed or borderless, and keep Geometry Dash in front. She learns from every death and remembers each level. Stuck on a hard part? Press jump yourself during her attempt: she hands you control and copies what you do. by its name if you type one, or by how it starts if you don't. Don't use her runs for leaderboards or verifying levels.</span></p>
     <p id="gdStatus" role="status"></p>
     <p id="gdEyes" class="gd-eyes"></p>
     <div class="osu-grid">
@@ -91,6 +91,7 @@
         if (event.type === 'stopped') status(`Stopped. Best ${event.best} s after ${event.attempts} attempts.`);
         if (event.type === 'error') status(event.message);
         if (event.type === 'mode') status(`Mode: ${event.mode}`);
+        if (event.type === 'shown') status(`Learned from you: ${event.presses} presses, up to ${event.died} s. Your run is her new best if it went further.`);
         if (event.type === 'win') status(`She beat it after ${event.attempts} attempts!`);
         if (event.type === 'ready' && event.bridge) el('gdEyes').textContent = 'Connected to the Lia Bridge mod: exact deaths and modes.';
         if (event.type === 'look' && !event.bridge) el('gdEyes').textContent = event.bright < 8
