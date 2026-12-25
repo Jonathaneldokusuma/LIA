@@ -16,7 +16,7 @@ const slug = name => name.replace(/\.[^.]+$/, '').replace(/[^\w\- ()]+/g, '').tr
 function list() {
   if (!fs.existsSync(COVERS)) return [];
   return fs.readdirSync(COVERS).filter(id => fs.existsSync(path.join(COVERS, id, 'cover.wav')))
-    .map(id => ({id, ...JSON.parse(fs.readFileSync(path.join(COVERS, id, 'info.json'), 'utf8')), made: fs.statSync(path.join(COVERS, id, 'cover.wav')).mtimeMs}))
+    .map(id => ({id, redo: fs.existsSync(path.join(COVERS, id, 'stems', 'vocals.wav')), ...JSON.parse(fs.readFileSync(path.join(COVERS, id, 'info.json'), 'utf8')), made: fs.statSync(path.join(COVERS, id, 'cover.wav')).mtimeMs}))
     .sort((a, b) => b.made - a.made);
 }
 
@@ -55,14 +55,19 @@ async function makeCover(id, song, pitch, title, rvcWorker) {
   try {
     job.step = 'making room (Ollama unloads until your next chat)';
     await unloadOllama();
-    const separated = await stage(['--stage', 'separate', '--song', song, '--out', out, '--pitch', pitch, '--title', title]);
+    const separated = song
+      ? await stage(['--stage', 'separate', '--song', song, '--out', out, '--pitch', pitch, '--title', title])
+      : pitch === 'auto' ? await stage(['--stage', 'pitch', '--out', out]) : `COVER_PITCH=${pitch}`;
     const shift = (separated.match(/COVER_PITCH=(-?\d+)/) || [, '0'])[1];
+    const info = path.join(out, 'info.json');
+    fs.writeFileSync(info, JSON.stringify({...JSON.parse(fs.readFileSync(info, 'utf8')), pitch: Number(shift)}));
     job.step = 'singing it in her voice';
     rvcWorker.close();   // restart her voice now that the GPU is free, so it runs there
     rvcWorker.onProgress = line => { const [, n, of] = line.match(/(\d+)\/(\d+)/) || []; if (of) job.step = `singing it in her voice (${Math.round(100 * n / of)}%)`; };
     const seconds = fs.statSync(path.join(out, 'stems', 'vocals.wav')).size / 176400;
     await rvcWorker.run(['--input', path.join(out, 'stems', 'vocals.wav'), '--output', path.join(out, 'vocals.wav'),
-      '--model', path.join(root, 'amiya_255e_9690s.pth'), '--pitch', shift, '--method', 'rmvpe'], Math.max(600000, seconds * 20000));
+      '--model', path.join(root, 'amiya_255e_9690s.pth'), '--pitch', shift, '--method', 'rmvpe',
+      '--chunk-seconds', '8', '--protect', '0.5', '--rms-mix', '0.25', '--filter-radius', '3'], Math.max(600000, seconds * 20000));
     await stage(['--stage', 'mix', '--out', out]);
   } catch (error) {
     job.error = 'The cover failed: ' + (error.message || error);
@@ -70,7 +75,7 @@ async function makeCover(id, song, pitch, title, rvcWorker) {
   } finally {
     rvcWorker.onProgress = undefined;
     job.done = true;
-    fs.rm(song, {force: true}, () => {});
+    if (song) fs.rm(song, {force: true}, () => {});
   }
 }
 
@@ -116,6 +121,14 @@ export async function singRoute(req, res, {rvcWorker}) {
       fs.createReadStream(target).pipe(res);
     }
     return true;
+  }
+  if (route.startsWith('/remake/') && req.method === 'POST') {
+    const id = route.slice(8);
+    if (!/^[\w\- ()]+$/.test(id) || !fs.existsSync(path.join(COVERS, id, 'stems', 'vocals.wav'))) return send(404, {error: 'That cover is too old to re-sing: choose the song again.'}), true;
+    if (job && !job.done) return send(409, {error: 'She is still singing the last song.'}), true;
+    const pitch = /^(auto|-?\d{1,2})$/.test(url.searchParams.get('pitch') || '') ? url.searchParams.get('pitch') : 'auto';
+    makeCover(id, null, pitch, JSON.parse(fs.readFileSync(path.join(COVERS, id, 'info.json'), 'utf8')).song, rvcWorker);
+    return send(200, {ok: true, id}), true;
   }
   if (route.startsWith('/delete/') && req.method === 'POST') {
     const id = route.slice(8);

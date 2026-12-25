@@ -97,6 +97,12 @@ def main(argv=None):
     parser.add_argument("--pitch", type=int, default=0)
     parser.add_argument("--reference")
     parser.add_argument("--method", default="rmvpe", choices=["harvest", "rmvpe", "crepe", "pm"])
+    # Singing: longer chunks keep held notes whole; protect keeps consonants clear;
+    # a low rms mix follows the singer's own loudness; the filter smooths pitch cracks.
+    parser.add_argument("--chunk-seconds", type=float, default=4)
+    parser.add_argument("--protect", type=float, default=0.33)
+    parser.add_argument("--rms-mix", type=float, default=1)
+    parser.add_argument("--filter-radius", type=int, default=3)
     args = parser.parse_args(argv)
 
     # Keep only one generated voice file to avoid accumulating large WAVs.
@@ -127,9 +133,10 @@ def main(argv=None):
             _rvc = (key, RVCInference(device='cpu:0', model_path=args.model, index_path="", version=args.version))
     rvc = _rvc[1]
     pitch = reference_pitch(args.input, args.reference) if args.reference else args.pitch
-    rvc.set_params(f0method=args.method, index_rate=0, protect=0.33,
-                   rms_mix_rate=1, f0up_key=pitch)
-    ranges = list(chunk_ranges(len(source), source_rate))
+    rvc.set_params(f0method=args.method, index_rate=0, protect=args.protect,
+                   rms_mix_rate=args.rms_mix, f0up_key=pitch, filter_radius=args.filter_radius)
+    ranges = list(chunk_ranges(len(source), source_rate, seconds=args.chunk_seconds,
+                               overlap_seconds=.12 if args.chunk_seconds <= 4 else .5))
     sample_rate = rvc.vc.tgt_sr
     print(f'RVC_START seconds={len(source)/source_rate:.2f} chunks={len(ranges)} backend={rvc.device if hasattr(rvc, "device") else "cpu"}', flush=True)
     with tempfile.TemporaryDirectory(prefix='lia-rvc-', dir=output_dir) as scratch:

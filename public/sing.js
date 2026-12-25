@@ -12,7 +12,7 @@
       <button id="singPick" type="button"><i data-lucide="music"></i>Choose a song…</button>
       <input id="singFile" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.opus" hidden>
       <label title="Auto moves her by whole octaves so she stays in key with the music">Pitch <select id="singPitch">
-        <option value="auto">Auto</option><option value="12">Octave up (male singer)</option><option value="0">Same as singer</option><option value="-12">Octave down</option></select></label>
+        <option value="auto">Auto (her natural range)</option><option value="12">Octave up (male singer)</option><option value="0">Same as singer</option><option value="-12">Octave down</option></select></label>
       <button id="singStop" type="button" hidden><i data-lucide="square"></i>Stop singing</button>
     </div>
     <p class="osu-safety"><span>Everything runs on this computer: the song is split into vocals and music, and the vocals are re-sung in Lia's voice. A 4-minute song takes a few minutes. Keep covers for yourself: posting them can break the song's copyright.</span></p>
@@ -44,7 +44,16 @@
       play.onclick = () => perform(cover);
       const remove = document.createElement('button'); remove.className = 'text-btn'; remove.textContent = 'Delete';
       remove.onclick = async () => { await fetch('/api/sing/delete/' + encodeURIComponent(cover.id), {method: 'POST'}); refresh(); };
-      item.append(cover.song.replace(/\.[^.]+$/, '') + ' ', play, remove);
+      const redo = document.createElement('button'); redo.className = 'text-btn'; redo.textContent = 'Re-sing';
+      redo.title = 'Sing it again with the Pitch chosen above'; redo.hidden = !cover.redo;
+      redo.onclick = async () => {
+        const response = await fetch(`/api/sing/remake/${encodeURIComponent(cover.id)}?pitch=${el('singPitch').value}`, {method: 'POST'});
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) return status(data.error || 'Could not re-sing it.');
+        stop(); poll = setTimeout(refresh, 500);
+      };
+      const pitch = cover.pitch ? ` (${cover.pitch > 0 ? 'octave up' : 'octave down'})` : '';
+      item.append(cover.song.replace(/\.[^.]+$/, '') + pitch + ' ', play, redo, remove);
       return item;
     }));
   }

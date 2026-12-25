@@ -55,11 +55,14 @@ def voiced_median(path, seconds=90):
 
 
 def octave_shift(vocals):
-    """Whole octaves only, so her voice stays in key with the music."""
+    """Whole octaves only, so she stays in key with the music. Her model is trained on
+    speech and cracks when pushed high, so she goes up an octave only for really low
+    singers (more than ~9 semitones under her) and down only for very high ones."""
     target, current = voiced_median(REFERENCE), voiced_median(vocals)
     if not target or not current:
         return 0
-    return int(np.clip(round(np.log2(target / current)), -1, 1)) * 12
+    gap = 12 * np.log2(target / current)
+    return 12 if gap > 9 else -12 if gap < -14 else 0
 
 
 def load(path, rate):
@@ -73,9 +76,16 @@ def load(path, rate):
 def mix(lia_vocals, music, out, vocal_gain=1.0):
     rate = sf.info(music).samplerate
     backing = load(music, rate)
-    voice = load(lia_vocals, rate).mean(axis=1, keepdims=True) * vocal_gain
+    voice = load(lia_vocals, rate).mean(axis=1, keepdims=True)
     length = min(len(backing), len(voice))
-    song = backing[:length] + voice[:length]
+    backing, voice = backing[:length], voice[:length]
+    # Put her ~2 dB over the music while she sings, so the words come through.
+    frame = rate // 10
+    loud = lambda x: np.sqrt(np.mean(x[:len(x) // frame * frame].reshape(-1, frame, x.shape[1]) ** 2, axis=(1, 2)) + 1e-12)
+    v, m = loud(voice), loud(backing)
+    singing = v > np.percentile(v, 60) * 0.3
+    gain = 10 ** (2 / 20) * np.median(m[singing]) / max(np.median(v[singing]), 1e-6) if singing.any() else 1
+    song = backing + voice * float(np.clip(gain * vocal_gain, 0.5, 6))
     peak = float(np.max(np.abs(song))) or 1
     if peak > .95:
         song *= .95 / peak
@@ -88,7 +98,7 @@ def main(argv=None):
     --stage mix: vocals.wav + stems/music.wav -> cover.wav. Each stage is its own short
     process, so a whole song never needs a second copy of her voice model in memory."""
     parser = argparse.ArgumentParser()
-    parser.add_argument('--stage', choices=['separate', 'mix'], required=True)
+    parser.add_argument('--stage', choices=['separate', 'pitch', 'mix'], required=True)
     parser.add_argument('--out', required=True)
     parser.add_argument('--song')
     parser.add_argument('--pitch', default='auto', help='auto, or semitones (use 12/-12 to stay in key)')
@@ -97,7 +107,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     stems = os.path.join(args.out, 'stems')
     os.makedirs(stems, exist_ok=True)
-    if args.stage == 'separate':
+    if args.stage == 'pitch':     # re-sing an old cover: just choose the pitch again
+        print(f'COVER_PITCH={octave_shift(os.path.join(stems, "vocals.wav"))}', flush=True)
+    elif args.stage == 'separate':
         step('separating the vocals from the music')
         with tempfile.TemporaryDirectory(prefix='lia-cover-', dir=args.out) as scratch:
             vocals, music = separate(os.path.abspath(args.song), scratch)
@@ -110,8 +122,6 @@ def main(argv=None):
     else:
         step('mixing her voice with the music')
         mix(os.path.join(args.out, 'vocals.wav'), os.path.join(stems, 'music.wav'), os.path.join(args.out, 'cover.wav'), args.vocal_gain)
-        import shutil
-        shutil.rmtree(stems, ignore_errors=True)
         print('COVER_OUTPUT=' + os.path.abspath(args.out), flush=True)
 
 
