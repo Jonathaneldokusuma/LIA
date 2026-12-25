@@ -4,7 +4,7 @@ import { validateImage, describeImage } from './vision.js';
 import { generateReply } from './ollama-client.js';
 import { validateMessages, buildContext, persona } from './intelligence.js';
 import { readFile, writeFile, mkdir, unlink, rename } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -32,6 +32,9 @@ const self = new Self(dataDir);
 const thoughts = new Thoughts(dataDir, memory);
 const runFile = promisify(execFile);
 const voiceDir = path.join(root, 'voice');
+// Lia's RVC voice: model + index + natural pitch, from voice/lia_voice.json.
+const liaVoice = JSON.parse(readFileSync(path.join(voiceDir, 'lia_voice.json'), 'utf8'));
+const voiceModel = path.join(root, liaVoice.model), voiceIndex = liaVoice.index ? path.join(root, liaVoice.index) : '';
 const rvcWorker = new VoiceWorker(path.join(voiceDir, 'venv', 'Scripts', 'python.exe'), ['-u', '-X', 'faulthandler', path.join(voiceDir, 'rvc_convert.py'), '--worker'], {cwd:root, env:{...process.env, OMP_NUM_THREADS:'2', MKL_NUM_THREADS:'2'}});
 const ttsPython = path.join(voiceDir, 'tts-venv', 'Scripts', 'python.exe');
 const piperWorker = new VoiceWorker(ttsPython, ['-u', path.join(voiceDir, 'synthesize.py'), '--worker'], {cwd:root, label:'Offline speech', env:{...process.env, OMP_NUM_THREADS:'2'}});
@@ -100,8 +103,8 @@ async function makeRvcVoice(text, language = 'auto', mode = 'amiya', emotion = '
     }
     if (useAmiya) {
       phase = 'RVC conversion';
-      const result = await rvcWorker.run(['--input', voiceInput, '--output', voiceOutput, '--model', path.join(root, 'amiya_255e_9690s.pth'), '--reference', path.join(root, 'amiya-speech-2_output.wav'), '--method', 'rmvpe'], Math.max(240000, 180000 + text.length * 500));
-      console.log(`Amiya conversion: ${result.seconds}s (persistent worker)`);
+      const result = await rvcWorker.run(['--input', voiceInput, '--output', voiceOutput, '--model', voiceModel, '--index', voiceIndex, '--index-rate', '0.5', '--target-hz', String(liaVoice.target_hz), '--method', 'rmvpe'], Math.max(240000, 180000 + text.length * 500));
+      console.log(`Curren conversion: ${result.seconds}s (persistent worker)`);
     }
     const audio = await readFile(useAmiya ? voiceOutput : voiceInput);
     if (audio.length <= 44 || audio.toString('ascii', 0, 4) !== 'RIFF') throw new Error('Invalid generated WAV');
@@ -111,7 +114,7 @@ async function makeRvcVoice(text, language = 'auto', mode = 'amiya', emotion = '
       const previous = await readFile(errorPath, 'utf8').catch(() => '');
       if (previous && !previous.startsWith('RESOLVED')) {
         await writeFile(path.join(voiceDir, 'last-error.previous.log'), previous);
-        await writeFile(errorPath, `RESOLVED ${new Date().toISOString()}\nAmiya conversion completed successfully. Previous failure preserved in last-error.previous.log.\n`);
+        await writeFile(errorPath, `RESOLVED ${new Date().toISOString()}\nCurren conversion completed successfully. Previous failure preserved in last-error.previous.log.\n`);
       }
     }
     return audio;
@@ -120,7 +123,7 @@ async function makeRvcVoice(text, language = 'auto', mode = 'amiya', emotion = '
     const details = {time:new Date().toISOString(), phase, code:error.code, windowsCode:code, signal:error.signal, killed:error.killed, mode, language};
     await writeFile(path.join(voiceDir, 'last-error.log'), `${JSON.stringify(details, null, 2)}\n${error.stderr || error.stack || error.message}\nProgress:\n${error.stdout || ''}`).catch(() => {});
     throw new Error(phase === 'RVC conversion'
-      ? 'Amiya conversion failed. No substitute voice was played. Details saved in voice/last-error.log.'
+      ? 'Curren conversion failed. No substitute voice was played. Details saved in voice/last-error.log.'
       : mode === 'amiya-online'
       ? 'Amiya multilingual speech failed during ' + phase + '. Check your connection and voice/last-error.log.'
       : 'Offline speech failed. Check the selected language and installed voice models. Details saved in voice/last-error.log.');
@@ -303,7 +306,7 @@ const server = http.createServer(async (req, res) => {
         const languages = [language, 'id', 'en'].filter(code => code && Object.hasOwn(voiceLanguages, code));
         if (mode === 'natural' || mode === 'amiya') quiet(piperWorker.run({warmup:true, languages:[...new Set(languages)]}, 120000));
         if (mode === 'online' || mode === 'amiya-online') onlineWorker.start();
-        if (mode === 'amiya' || mode === 'amiya-online') quiet(rvcWorker.run({warmup:path.join(root, 'amiya_255e_9690s.pth')}, 300000));
+        if (mode === 'amiya' || mode === 'amiya-online') quiet(rvcWorker.run({warmup:voiceModel, index:voiceIndex}, 300000));
       } catch {}
       return send(res, 202, '{"ok":true}');
     }

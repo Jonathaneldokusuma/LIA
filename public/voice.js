@@ -110,13 +110,13 @@ async function speakRvc(text, { waitForEnd = false, signal, onPlaying, audioResp
     await new Promise((resolve, reject) => {
       const cleanup = () => { audio.removeEventListener('ended', ended); audio.removeEventListener('error', failed); audio.removeEventListener('pause', paused); signal?.removeEventListener('abort', aborted); };
       const ended = () => { cleanup(); resolve(); };
-      const failed = () => { cleanup(); reject(new Error('Unable to play Amiya audio. Check your audio output and try Test voice.')); };
+      const failed = () => { cleanup(); reject(new Error('Unable to play Curren audio. Check your audio output and try Test voice.')); };
       const paused = () => { if (!audio.ended) { cleanup(); reject(new Error('Voice playback paused. Press Play to replay, or restart live conversation.')); } };
       const aborted = () => { cleanup(); audio.pause(); window.liaSpeaking = false; reject(new DOMException('Voice stopped', 'AbortError')); };
       audio.addEventListener('ended', ended); audio.addEventListener('error', failed); audio.addEventListener('pause', paused);
       signal?.addEventListener('abort', aborted, {once:true});
       if (signal?.aborted) { aborted(); return; }
-      audio.play().catch(() => { cleanup(); reject(new Error('Amiya voice is ready. Press Play to allow audio, then restart live conversation.')); });
+      audio.play().catch(() => { cleanup(); reject(new Error('Curren voice is ready. Press Play to allow audio, then restart live conversation.')); });
     });
   } else {
     try { if (voiceReplies) await rvcAudio.play(); }
@@ -135,12 +135,12 @@ $('#testVoice').onclick = async () => {
   try { await speakRvc(languageOptions[code]?.sample || 'Hello, I am Lia. It is good to see you.'); }
   finally { $('#testVoice').disabled = false; if (!voiceNeedsSettings) $('#voiceTestStatus').textContent = $('#moodText').textContent; }
 };
-$('#voiceSelect').replaceChildren(new Option('Amiya multilingual · online', 'amiya-online'), new Option('Amiya · offline', 'amiya'), new Option('Natural · offline', 'natural'), new Option('Natural multilingual · Microsoft online', 'online'));
+$('#voiceSelect').replaceChildren(new Option('Curren multilingual · online', 'amiya-online'), new Option('Curren · offline', 'amiya'), new Option('Natural · offline', 'natural'), new Option('Natural multilingual · Microsoft online', 'online'));
 if (!['amiya', 'amiya-online', 'natural', 'online'].includes(voiceMode)) voiceMode = 'amiya-online';
 $('#voiceSelect').value = voiceMode;
 function updateVoiceNotice() {
   document.querySelector('#settingsView .voice-note').textContent = voiceMode === 'amiya-online'
-    ? 'Microsoft receives spoken text; Amiya voice conversion stays on this computer. Internet required.'
+    ? 'Microsoft receives spoken text; Curren voice conversion stays on this computer. Internet required.'
     : voiceMode === 'online'
     ? 'Online speech sends spoken text to Microsoft. Internet required.'
     : 'Speech stays on this computer. Available offline: English, Indonesian, Spanish, French.';

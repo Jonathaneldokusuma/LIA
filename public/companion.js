@@ -18,7 +18,7 @@
 
   // ---- System check ----
   const labels = {ollama:'Local AI (Ollama)', chatModel:'Chat model', embeddings:'Semantic memory', vision:'Image understanding',
-    speechPython:'Speech engine', amiyaPython:'Amiya voice engine', ffmpeg:'FFmpeg (online Amiya voice)', whisper:'Local Whisper'};
+    speechPython:'Speech engine', amiyaPython:'Curren voice engine', ffmpeg:'FFmpeg (online Curren voice)', whisper:'Local Whisper'};
   async function health() {
     const list = el('healthList');
     list.textContent = 'Checking…';

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PYTHON = path.join(root, 'voice', 'venv', 'Scripts', 'python.exe');
 const COVERS = path.join(root, 'data', 'covers');
+const VOICE = () => JSON.parse(fs.readFileSync(path.join(root, 'voice', 'lia_voice.json'), 'utf8'));
 const AUDIO = /\.(mp3|wav|flac|ogg|m4a|opus|aac)$/i;
 let job;   // {id, song, step, done, error}
 
@@ -66,7 +67,7 @@ async function makeCover(id, song, pitch, title, rvcWorker) {
     rvcWorker.onProgress = line => { const [, n, of] = line.match(/(\d+)\/(\d+)/) || []; if (of) job.step = `singing it in her voice (${Math.round(100 * n / of)}%)`; };
     const seconds = fs.statSync(path.join(out, 'stems', 'vocals.wav')).size / 176400;
     await rvcWorker.run(['--input', path.join(out, 'stems', 'vocals.wav'), '--output', path.join(out, 'vocals.wav'),
-      '--model', path.join(root, 'amiya_255e_9690s.pth'), '--pitch', shift, '--method', 'rmvpe',
+      '--model', path.join(root, VOICE().model), '--index', VOICE().index ? path.join(root, VOICE().index) : '', '--index-rate', '0.6', '--pitch', shift, '--method', 'rmvpe',
       '--chunk-seconds', '8', '--protect', '0.5', '--rms-mix', '0.25', '--filter-radius', '3'], Math.max(600000, seconds * 20000));
     await stage(['--stage', 'mix', '--out', out]);
   } catch (error) {

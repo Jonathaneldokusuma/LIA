@@ -16,8 +16,7 @@ import soundfile as sf
 
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.dirname(here)
-MODEL = os.path.join(root, 'amiya_255e_9690s.pth')
-REFERENCE = os.path.join(root, 'amiya-speech-2_output.wav')
+VOICE = json.load(open(os.path.join(here, 'lia_voice.json'), encoding='utf-8'))
 
 
 def step(text):
@@ -58,7 +57,7 @@ def octave_shift(vocals):
     """Whole octaves only, so she stays in key with the music. Her model is trained on
     speech and cracks when pushed high, so she goes up an octave only for really low
     singers (more than ~9 semitones under her) and down only for very high ones."""
-    target, current = voiced_median(REFERENCE), voiced_median(vocals)
+    target, current = VOICE['target_hz'], voiced_median(vocals)
     if not target or not current:
         return 0
     gap = 12 * np.log2(target / current)

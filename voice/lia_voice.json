@@ -1,0 +1,6 @@
+{
+  "name": "Curren",
+  "model": "models/voice/currenchan_sing_300e_20400s.pth",
+  "index": "models/voice/currenchan_sing.index",
+  "target_hz": 300
+}

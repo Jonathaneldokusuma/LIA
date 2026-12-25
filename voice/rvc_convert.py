@@ -96,6 +96,9 @@ def main(argv=None):
     parser.add_argument("--version", default="v2", choices=["v1", "v2"])
     parser.add_argument("--pitch", type=int, default=0)
     parser.add_argument("--reference")
+    parser.add_argument("--target-hz", type=float, help="her natural speaking pitch, instead of --reference")
+    parser.add_argument("--index", default="")
+    parser.add_argument("--index-rate", type=float, default=0)
     parser.add_argument("--method", default="rmvpe", choices=["harvest", "rmvpe", "crepe", "pm"])
     # Singing: longer chunks keep held notes whole; protect keeps consonants clear;
     # a low rms mix follows the singer's own loudness; the filter smooths pitch cracks.
@@ -121,19 +124,23 @@ def main(argv=None):
     if not len(source) or not np.isfinite(source).all():
         raise ValueError('Input audio is empty or non-finite')
 
-    key = (args.model, args.version)
+    key = (args.model, args.index, args.version)
     if _rvc is None or _rvc[0] != key:
         device = pick_device()
         try:
-            _rvc = (key, RVCInference(device=device, model_path=args.model, index_path="", version=args.version))
+            _rvc = (key, RVCInference(device=device, model_path=args.model, index_path=args.index, version=args.version))
         except Exception as error:
             if device == 'cpu:0':
                 raise
             print(f'RVC GPU unavailable ({error}); using CPU', file=sys.stderr, flush=True)
-            _rvc = (key, RVCInference(device='cpu:0', model_path=args.model, index_path="", version=args.version))
+            _rvc = (key, RVCInference(device='cpu:0', model_path=args.model, index_path=args.index, version=args.version))
     rvc = _rvc[1]
-    pitch = reference_pitch(args.input, args.reference) if args.reference else args.pitch
-    rvc.set_params(f0method=args.method, index_rate=0, protect=args.protect,
+    if args.target_hz:
+        current = _voiced_median(args.input)
+        pitch = int(np.clip(np.rint(12 * np.log2(args.target_hz / current)), -12, 12)) if current else 0
+    else:
+        pitch = reference_pitch(args.input, args.reference) if args.reference else args.pitch
+    rvc.set_params(f0method=args.method, index_rate=args.index_rate if args.index else 0, protect=args.protect,
                    rms_mix_rate=args.rms_mix, f0up_key=pitch, filter_radius=args.filter_radius)
     ranges = list(chunk_ranges(len(source), source_rate, seconds=args.chunk_seconds,
                                overlap_seconds=.12 if args.chunk_seconds <= 4 else .5))
@@ -176,9 +183,10 @@ if __name__ == "__main__":
                 job = json.loads(line)
                 if isinstance(job['args'], dict) and job['args'].get('warmup'):
                     # Load HuBERT + the Amiya checkpoint now so the first reply is fast.
-                    key = (job['args']['warmup'], 'v2')
+                    warm = job['args']
+                    key = (warm['warmup'], warm.get('index', ''), 'v2')
                     if _rvc is None or _rvc[0] != key:
-                        _rvc = (key, RVCInference(device=pick_device(), model_path=key[0], index_path='', version='v2'))
+                        _rvc = (key, RVCInference(device=pick_device(), model_path=key[0], index_path=key[1], version='v2'))
                 else:
                     main(job['args'])
                 result = {'id': job['id'], 'ok': True, 'seconds': round(time.monotonic() - started, 3)}
