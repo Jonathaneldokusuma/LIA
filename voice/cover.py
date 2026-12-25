@@ -53,6 +53,34 @@ def voiced_median(path, seconds=90):
     return float(np.median(voiced)) if len(voiced) >= 5 else None
 
 
+def clean_vocals(path, out):
+    """Separated vocals keep the track's hiss / vinyl crackle / bleed. Her model turns
+    that into squeaks and cracks, so remove it first: spectral gate with a noise print
+    taken from the quietest moments, then silence what is left between phrases."""
+    import librosa
+    audio, rate = sf.read(path, dtype='float32', always_2d=True)
+    mono = audio.mean(axis=1)
+    hop, n_fft = 256, 2048
+    spec = librosa.stft(mono, n_fft=n_fft, hop_length=hop)
+    mag, phase = np.abs(spec), np.angle(spec)
+    frame_db = 20 * np.log10(np.sqrt((mag ** 2).mean(axis=0)) + 1e-9)
+    quiet = frame_db <= np.percentile(frame_db, 12)
+    noise = np.percentile(mag[:, quiet], 90, axis=1, keepdims=True) if quiet.sum() > 20 else np.zeros((mag.shape[0], 1))
+    # soft spectral gate: keep bins well above the noise print, fade the rest
+    snr = mag / (noise * 1.8 + 1e-9)
+    mask = np.clip((snr - 1) / 2, 0, 1)
+    from scipy.ndimage import uniform_filter
+    mask = uniform_filter(mask, size=(3, 5))            # no musical-noise chirps
+    cleaned = librosa.istft(mag * mask * np.exp(1j * phase), hop_length=hop, length=len(mono))
+    # phrase gate: silence frames far below the singing level (with short fades)
+    level = 20 * np.log10(np.sqrt(np.mean(np.pad(cleaned, (0, -len(cleaned) % hop)).reshape(-1, hop) ** 2, axis=1)) + 1e-9)
+    open_ = level > np.percentile(level, 95) - 38
+    open_ = uniform_filter(open_.astype(np.float32), size=9) > 0     # hold ~50 ms around notes
+    gain = np.repeat(uniform_filter(open_.astype(np.float32), size=5), hop)[:len(cleaned)]
+    sf.write(out, (cleaned * gain).astype(np.float32), rate, subtype='PCM_16')
+    return float(np.mean(~open_))
+
+
 def octave_shift(vocals):
     """Whole octaves only, so she stays in key with the music. Her model is trained on
     speech and cracks when pushed high, so she goes up an octave only for really low
@@ -131,14 +159,22 @@ def main(argv=None):
     args = parser.parse_args(argv)
     stems = os.path.join(args.out, 'stems')
     os.makedirs(stems, exist_ok=True)
-    if args.stage == 'pitch':     # re-sing an old cover: just choose the pitch again
-        print(f'COVER_PITCH={octave_shift(os.path.join(stems, "vocals.wav"))}', flush=True)
+    if args.stage == 'pitch':     # re-sing an old cover: clean it if it predates cleaning, pick the pitch
+        raw, vocals = os.path.join(stems, 'vocals_raw.wav'), os.path.join(stems, 'vocals.wav')
+        if not os.path.exists(raw):
+            step('cleaning hiss and crackle out of the vocals')
+            os.replace(vocals, raw)
+            clean_vocals(raw, vocals)
+        pitch = octave_shift(vocals) if args.pitch == 'auto' else int(args.pitch)
+        print(f'COVER_PITCH={pitch}', flush=True)
     elif args.stage == 'separate':
         step('separating the vocals from the music')
         with tempfile.TemporaryDirectory(prefix='lia-cover-', dir=args.out) as scratch:
             vocals, music = separate(os.path.abspath(args.song), scratch)
-            os.replace(vocals, os.path.join(stems, 'vocals.wav'))
+            os.replace(vocals, os.path.join(stems, 'vocals_raw.wav'))
             os.replace(music, os.path.join(stems, 'music.wav'))
+        step('cleaning hiss and crackle out of the vocals')
+        clean_vocals(os.path.join(stems, 'vocals_raw.wav'), os.path.join(stems, 'vocals.wav'))
         pitch = octave_shift(os.path.join(stems, 'vocals.wav')) if args.pitch == 'auto' else int(args.pitch)
         with open(os.path.join(args.out, 'info.json'), 'w', encoding='utf-8') as f:
             json.dump({'song': args.title or os.path.basename(args.song), 'pitch': pitch}, f)

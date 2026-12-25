@@ -58,7 +58,7 @@ async function makeCover(id, song, pitch, title, rvcWorker) {
     await unloadOllama();
     const separated = song
       ? await stage(['--stage', 'separate', '--song', song, '--out', out, '--pitch', pitch, '--title', title])
-      : pitch === 'auto' ? await stage(['--stage', 'pitch', '--out', out]) : `COVER_PITCH=${pitch}`;
+      : await stage(['--stage', 'pitch', '--out', out, '--pitch', pitch]);
     const shift = (separated.match(/COVER_PITCH=(-?\d+)/) || [, '0'])[1];
     const info = path.join(out, 'info.json');
     fs.writeFileSync(info, JSON.stringify({...JSON.parse(fs.readFileSync(info, 'utf8')), pitch: Number(shift)}));

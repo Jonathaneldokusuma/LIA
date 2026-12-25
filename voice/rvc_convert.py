@@ -43,6 +43,44 @@ def require_local_models(lib_dir):
 importlib.import_module('rvc_python.infer').download_rvc_models = require_local_models
 
 
+def tidy_f0(f0, rate=100):
+    """Breaths and leftover noise get tiny 'notes' (<80 ms) at random pitches, and
+    note edges get one- or two-frame pitch spikes: both come out as squeaks. Unvoice
+    the tiny islands and replace spikes with the surrounding pitch."""
+    f0 = np.asarray(f0, dtype=np.float32).copy()
+    voiced = f0 > 0
+    edges = np.flatnonzero(np.diff(np.r_[0, voiced.astype(np.int8), 0]))
+    for start, end in zip(edges[::2], edges[1::2]):
+        if end - start < rate * .08:
+            f0[start:end] = 0
+    voiced = f0 > 0
+    semis = 12 * np.log2(np.where(voiced, f0, 1))
+    for i in range(1, len(f0) - 3):
+        if voiced[i - 1] and voiced[i] and abs(semis[i] - semis[i - 1]) > 4:
+            for k in range(1, 4):
+                j = i + k
+                if j < len(f0) and voiced[j] and abs(semis[j] - semis[i - 1]) < 1.5:
+                    f0[i:j] = np.geomspace(f0[i - 1], f0[j], j - i + 2)[1:-1]
+                    semis[i:j] = 12 * np.log2(f0[i:j])
+                    break
+    return f0
+
+
+def _install_f0_tidy():
+    from rvc_python.lib import rmvpe
+    if getattr(rmvpe.RMVPE.infer_from_audio, '_lia', False):
+        return
+    original = rmvpe.RMVPE.infer_from_audio
+
+    def infer(self, audio, thred=0.03):
+        return tidy_f0(original(self, audio, thred=thred))
+    infer._lia = True
+    rmvpe.RMVPE.infer_from_audio = infer
+
+
+_install_f0_tidy()
+
+
 _reference_medians = {}
 
 
