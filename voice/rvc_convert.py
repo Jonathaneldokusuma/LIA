@@ -91,6 +91,23 @@ def fit_range(f0, shift, low, high, rate=100):
             return abs(np.log2(mid * m / center)) + 3 * over
         best = min((-2, -1, 0, 1), key=cost)
         f0[part] *= 2.0 ** best
+    return soft_limit(f0, shift, low, high)
+
+
+def soft_limit(f0, shift, low, high):
+    """Single notes past her comfortable range are eased back instead of strained:
+    inside low..high nothing changes; beyond it the distance is cut to a quarter, and
+    she never goes more than 1 semitone past either edge."""
+    f0 = f0.copy(); voiced = f0 > 0
+    if not voiced.any():
+        return f0
+    k = 2 ** (shift / 12)
+    semis = 12 * np.log2(f0[voiced] * k)
+    top, bottom = 12 * np.log2(high), 12 * np.log2(low)
+    over, under = semis > top, semis < bottom
+    semis[over] = top + np.minimum((semis[over] - top) / 4, 1)
+    semis[under] = bottom - np.minimum((bottom - semis[under]) / 4, 1)
+    f0[voiced] = 2 ** (semis / 12) / k
     return f0
 
 
