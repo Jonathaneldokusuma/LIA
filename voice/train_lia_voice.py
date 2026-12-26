@@ -23,8 +23,8 @@ rvc = os.path.join(root, 'models', 'rvc-train')
 py = os.path.join(rvc, '.venv', 'Scripts', 'python.exe')
 trainset = os.environ.get('LIA_TRAINSET', os.path.join(data, 'lia_trainset'))
 EXP = os.environ.get('LIA_EXP', 'lia')
-EPOCHS = int(os.environ.get('LIA_EPOCHS', 24))
-SAVE_EVERY = int(os.environ.get('LIA_SAVE_EVERY', 4))
+EPOCHS = int(os.environ.get('LIA_EPOCHS', 8))
+SAVE_EVERY = int(os.environ.get('LIA_SAVE_EVERY', 2))
 BATCH = int(os.environ.get('LIA_BATCH', 4))
 
 
