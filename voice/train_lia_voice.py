@@ -57,7 +57,8 @@ def prepare():
         for wav in glob.glob(os.path.join(folder, '**', '*.wav'), recursive=True):
             parts = wav.replace('\\', '/').split('/')
             singer = next((p for p in parts if p.lower().startswith('female')), None)
-            if singer:                                   # female singers only
+            skip = ('spoken', 'inhaled', 'lip_trill')    # not singing: would teach her odd sounds
+            if singer and not any(s in wav.lower() for s in skip):   # female singers only
                 shutil.copy(wav, os.path.join(trainset, f'vs_{singer}_{os.path.basename(wav)}')); count += 1
     seconds = 0.0
     import soundfile as sf
