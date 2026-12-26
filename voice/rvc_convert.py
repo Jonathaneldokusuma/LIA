@@ -70,9 +70,11 @@ def tidy_f0(f0, rate=100):
 
 
 _fit = None   # (shift, low_hz, high_hz) while singing a cover
+_plan = None  # whole-song (offset, voiced) from song_plan
+_plan_at = None  # frame of the song where the current chunk's padded audio starts
 
 
-def fit_range(f0, shift, low, high, rate=100):
+def fit_range(f0, shift, low, high, rate=100, limit=True):
     """Keep her in her own, comfortable voice: each phrase goes to the octave whose
     middle is nearest the middle of her range (low..high Hz), avoiding octaves that
     push its high notes over `high` (where she squeaks) or its low notes under `low`.
@@ -91,13 +93,13 @@ def fit_range(f0, shift, low, high, rate=100):
             return abs(np.log2(mid * m / center)) + 3 * over
         best = min((-2, -1, 0, 1), key=cost)
         f0[part] *= 2.0 ** best
-    return soft_limit(f0, shift, low, high)
+    return soft_limit(f0, shift, low, high) if limit else f0
 
 
-def soft_limit(f0, shift, low, high):
-    """Single notes past her comfortable range are eased back instead of strained:
-    inside low..high nothing changes; beyond it the distance is cut to a quarter, and
-    she never goes more than 1 semitone past either edge."""
+def soft_limit(f0, shift, low, high, give=1.2):
+    """Notes past her comfortable range bend back smoothly (no hard corner): inside
+    low..high nothing changes; past an edge the extra distance saturates, so she
+    goes at most `give` semitones beyond it."""
     f0 = f0.copy(); voiced = f0 > 0
     if not voiced.any():
         return f0
@@ -105,10 +107,32 @@ def soft_limit(f0, shift, low, high):
     semis = 12 * np.log2(f0[voiced] * k)
     top, bottom = 12 * np.log2(high), 12 * np.log2(low)
     over, under = semis > top, semis < bottom
-    semis[over] = top + np.minimum((semis[over] - top) / 4, 1)
-    semis[under] = bottom - np.minimum((bottom - semis[under]) / 4, 1)
+    semis[over] = top + give * np.tanh((semis[over] - top) / give / 3)
+    semis[under] = bottom - give * np.tanh((bottom - semis[under]) / give / 3)
     f0[voiced] = 2 ** (semis / 12) / k
     return f0
+
+
+def song_plan(raw, shift, low, high, rate=100):
+    """Decide the whole song at once (octave per phrase + range limit), then smooth the
+    correction over ~150 ms, so a note moves as a whole and keeps its vibrato and
+    slides. Returns (correction in semitones, voiced-after-tidy) per 10 ms frame."""
+    from scipy.ndimage import median_filter, uniform_filter1d
+    tidy = tidy_f0(raw, rate)
+    planned = soft_limit(fit_range(tidy, shift, low, high, rate, limit=False), shift, low, high)
+    voiced = planned > 0
+    offset = np.zeros(len(raw), np.float32)
+    offset[voiced] = 12 * np.log2(planned[voiced] / tidy[voiced])
+    idx = np.flatnonzero(voiced)
+    if len(idx):
+        for part in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):   # smooth within each note run
+            seg = offset[part]
+            if len(seg) > 3:
+                seg = median_filter(seg, size=min(15, len(seg) | 1), mode='nearest')
+                seg = uniform_filter1d(seg, size=min(9, len(seg)), mode='nearest')
+            octave = 12 * np.round(np.median(offset[part]) / 12)            # keep the phrase's octave exact
+            offset[part] = octave + np.clip(seg - octave, -3, 3)
+    return offset, voiced
 
 
 def _install_f0_tidy():
@@ -116,9 +140,20 @@ def _install_f0_tidy():
     if getattr(rmvpe.RMVPE.infer_from_audio, '_lia', False):
         return
     original = rmvpe.RMVPE.infer_from_audio
+    global _raw_infer
+    _raw_infer = original
 
     def infer(self, audio, thred=0.03):
-        f0 = tidy_f0(original(self, audio, thred=thred))
+        f0 = original(self, audio, thred=thred)
+        if _plan is not None and _plan_at is not None:
+            offset, voiced = _plan
+            frames = _plan_at + np.arange(len(f0))
+            inside = (frames >= 0) & (frames < len(offset))
+            at = np.clip(frames, 0, len(offset) - 1)
+            out = f0 * 2 ** (offset[at] / 12)
+            out[inside & ~voiced[at]] = 0                  # breath blips the plan dropped
+            return out.astype(np.float32)
+        f0 = tidy_f0(f0)
         return fit_range(f0, *_fit) if _fit else f0
     infer._lia = True
     rmvpe.RMVPE.infer_from_audio = infer
@@ -225,8 +260,22 @@ def main(argv=None):
         pitch = int(np.clip(np.rint(12 * np.log2(args.target_hz / current)), -12, 12)) if current else 0
     else:
         pitch = reference_pitch(args.input, args.reference) if args.reference else args.pitch
-    global _fit
+    global _fit, _plan, _plan_at
     _fit = (pitch, *map(float, args.fit_range.split(':'))) if args.fit_range else None
+    _plan = _plan_at = None
+    if _fit:
+        import librosa
+        from rvc_python.lib import rmvpe as rmvpe_mod
+        pipe = rvc.vc.pipeline if hasattr(rvc.vc, 'pipeline') else None
+        if pipe is None or not hasattr(pipe, 'model_rmvpe'):
+            model = rmvpe_mod.RMVPE(os.path.join(os.path.dirname(rmvpe_mod.__file__), '..', 'base_model', 'rmvpe.pt'),
+                                    is_half=False, device=str(rvc.device) if hasattr(rvc, 'device') else 'cpu')
+        else:
+            model = pipe.model_rmvpe
+        whole = librosa.resample(source, orig_sr=source_rate, target_sr=16000) if source_rate != 16000 else source
+        raw = _raw_infer(model, whole.astype(np.float32), thred=0.03)
+        _plan = song_plan(raw, *_fit)
+        _pad_frames = (pipe.t_pad // 160) if pipe is not None else 0
     rvc.set_params(f0method=args.method, index_rate=args.index_rate if args.index else 0, protect=args.protect,
                    rms_mix_rate=args.rms_mix, f0up_key=pitch, filter_radius=args.filter_radius)
     ranges = list(chunk_ranges(len(source), source_rate, seconds=args.chunk_seconds,
@@ -240,6 +289,8 @@ def main(argv=None):
         def converted_chunks():
             for number, (start, end) in enumerate(ranges, 1):
                 sf.write(chunk_input, source[start:end], source_rate, subtype='FLOAT')
+                if _plan is not None:
+                    _plan_at = int(round(start / source_rate * 100)) - _pad_frames
                 if os.path.exists(chunk_output):
                     os.unlink(chunk_output)
                 with torch.inference_mode():
