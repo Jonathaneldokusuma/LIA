@@ -50,7 +50,7 @@ async function unloadOllama() {
 
 // Separate in its own process, re-sing on Lia's already-loaded voice worker (no second
 // copy of the model in memory), then mix.
-async function makeCover(id, song, pitch, title, rvcWorker) {
+async function makeCover(id, song, pitch, title, rvcWorker, comfort = true) {
   job = {id, song: title, step: 'starting', done: false};
   const out = path.join(COVERS, id);
   try {
@@ -68,7 +68,7 @@ async function makeCover(id, song, pitch, title, rvcWorker) {
     const seconds = fs.statSync(path.join(out, 'stems', 'vocals.wav')).size / 176400;
     await rvcWorker.run(['--input', path.join(out, 'stems', 'vocals.wav'), '--output', path.join(out, 'vocals.wav'),
       '--model', path.join(root, VOICE().model), '--index', VOICE().index ? path.join(root, VOICE().index) : '', '--index-rate', '0.6', '--pitch', shift, '--method', 'rmvpe',
-      '--chunk-seconds', '8', '--protect', '0.33', '--rms-mix', '0.25', '--filter-radius', '3', '--fit-range', '230:420'], Math.max(600000, seconds * 20000));
+      '--chunk-seconds', '8', '--protect', '0.33', '--rms-mix', '0.25', '--filter-radius', '3', ...(comfort ? ['--fit-range', '230:420'] : [])], Math.max(600000, seconds * 20000));
     await stage(['--stage', 'mix', '--out', out]);
   } catch (error) {
     job.error = 'The cover failed: ' + (error.message || error);
@@ -105,7 +105,7 @@ export async function singRoute(req, res, {rvcWorker}) {
     }
     await new Promise(done => file.end(done));
     const pitch = /^(auto|-?\d{1,2})$/.test(url.searchParams.get('pitch') || '') ? url.searchParams.get('pitch') : 'auto';
-    makeCover(id, song, pitch, name, rvcWorker);
+    makeCover(id, song, pitch, name, rvcWorker, url.searchParams.get('comfort') !== '0');
     return send(200, {ok: true, id}), true;
   }
   const file = route.match(/^\/file\/([\w\- ()]+)\/(cover|vocals)\.wav$/);
@@ -128,7 +128,7 @@ export async function singRoute(req, res, {rvcWorker}) {
     if (!/^[\w\- ()]+$/.test(id) || !fs.existsSync(path.join(COVERS, id, 'stems', 'vocals.wav'))) return send(404, {error: 'That cover is too old to re-sing: choose the song again.'}), true;
     if (job && !job.done) return send(409, {error: 'She is still singing the last song.'}), true;
     const pitch = /^(auto|-?\d{1,2})$/.test(url.searchParams.get('pitch') || '') ? url.searchParams.get('pitch') : 'auto';
-    makeCover(id, null, pitch, JSON.parse(fs.readFileSync(path.join(COVERS, id, 'info.json'), 'utf8')).song, rvcWorker);
+    makeCover(id, null, pitch, JSON.parse(fs.readFileSync(path.join(COVERS, id, 'info.json'), 'utf8')).song, rvcWorker, url.searchParams.get('comfort') !== '0');
     return send(200, {ok: true, id}), true;
   }
   if (route.startsWith('/delete/') && req.method === 'POST') {

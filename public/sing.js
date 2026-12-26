@@ -13,6 +13,7 @@
       <input id="singFile" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.opus" hidden>
       <label title="Auto moves her by whole octaves so she stays in key with the music">Pitch <select id="singPitch">
         <option value="auto">Auto (her natural range)</option><option value="12">Octave up (male singer)</option><option value="24">Two octaves up (deep male singer)</option><option value="0">Same as singer</option><option value="-12">Octave down</option></select></label>
+      <label title="On: she eases the song's highest and deepest notes into her own voice (no squeaky highs or forced deep voice), a little auto-tune-like on very wide songs. Off: she follows the song's range exactly."><input id="singComfort" type="checkbox"> Keep her in her comfortable range</label>
       <button id="singStop" type="button" hidden><i data-lucide="square"></i>Stop singing</button>
     </div>
     <p class="osu-safety"><span>Everything runs on this computer: the song is split into vocals and music, and the vocals are re-sung in Lia's voice. A 4-minute song takes a few minutes. Keep covers for yourself: posting them can break the song's copyright.</span></p>
@@ -23,6 +24,9 @@
   const el = id => document.getElementById(id);
   el('singPitch').value = localStorage.getItem('lia-sing-pitch') || 'auto';
   el('singPitch').onchange = () => localStorage.setItem('lia-sing-pitch', el('singPitch').value);
+  el('singComfort').checked = localStorage.getItem('lia-sing-comfort') !== '0';
+  el('singComfort').onchange = () => localStorage.setItem('lia-sing-comfort', el('singComfort').checked ? '1' : '0');
+  const comfort = () => el('singComfort').checked ? '1' : '0';
   nav.onclick = () => {
     document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item === nav));
     document.querySelectorAll('.view').forEach(item => item.classList.toggle('active-view', item === view));
@@ -47,7 +51,7 @@
       const redo = document.createElement('button'); redo.className = 'text-btn'; redo.textContent = 'Re-sing';
       redo.title = 'Sing it again with the Pitch chosen above'; redo.hidden = !cover.redo;
       redo.onclick = async () => {
-        const response = await fetch(`/api/sing/remake/${encodeURIComponent(cover.id)}?pitch=${el('singPitch').value}`, {method: 'POST'});
+        const response = await fetch(`/api/sing/remake/${encodeURIComponent(cover.id)}?pitch=${el('singPitch').value}&comfort=${comfort()}`, {method: 'POST'});
         const data = await response.json().catch(() => ({}));
         if (!response.ok) return status(data.error || 'Could not re-sing it.');
         stop(); poll = setTimeout(refresh, 500);
@@ -119,7 +123,7 @@
     const file = el('singFile').files[0]; el('singFile').value = '';
     if (!file) return;
     status(`Sending “${file.name}” to her…`);
-    const response = await fetch(`/api/sing/make?name=${encodeURIComponent(file.name)}&pitch=${el('singPitch').value}`, {method: 'POST', body: file});
+    const response = await fetch(`/api/sing/make?name=${encodeURIComponent(file.name)}&pitch=${el('singPitch').value}&comfort=${comfort()}`, {method: 'POST', body: file});
     const data = await response.json().catch(() => ({}));
     if (!response.ok) return status(data.error || 'Could not start the cover.');
     poll = setTimeout(refresh, 500);

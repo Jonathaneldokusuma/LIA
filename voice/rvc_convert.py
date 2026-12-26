@@ -75,9 +75,9 @@ _plan_at = None  # frame of the song where the current chunk's padded audio star
 
 
 def fit_range(f0, shift, low, high, rate=100, limit=True):
-    """Keep her in her own, comfortable voice: each phrase goes to the octave whose
-    middle is nearest the middle of her range (low..high Hz), avoiding octaves that
-    push its high notes over `high` (where she squeaks) or its low notes under `low`.
+    """Keep her in her own, comfortable voice: a phrase moves by an octave only when
+    the song's octave would push its high notes over `high` (where she squeaks) or
+    its low notes under `low`; otherwise it stays put.
     Whole octaves keep the key; a phrase = notes with gaps under 250 ms."""
     f0 = f0.copy(); voiced = f0 > 0
     idx = np.flatnonzero(voiced)
@@ -90,7 +90,9 @@ def fit_range(f0, shift, low, high, rate=100, limit=True):
         def cost(k):
             m = 2.0 ** k
             over = max(0, np.log2(top * m / high)) + max(0, np.log2(low / (bottom * m)))
-            return abs(np.log2(mid * m / center)) + 3 * over
+            # stay where the song puts her unless that phrase leaves her range;
+            # moving octaves phrase to phrase is itself audible
+            return 3 * over + 0.15 * abs(np.log2(mid * m / center)) + (0.6 if k else 0)
         best = min((-2, -1, 0, 1), key=cost)
         f0[part] *= 2.0 ** best
     return soft_limit(f0, shift, low, high) if limit else f0
@@ -114,24 +116,27 @@ def soft_limit(f0, shift, low, high, give=1.2):
 
 
 def song_plan(raw, shift, low, high, rate=100):
-    """Decide the whole song at once (octave per phrase + range limit), then smooth the
-    correction over ~150 ms, so a note moves as a whole and keeps its vibrato and
-    slides. Returns (correction in semitones, voiced-after-tidy) per 10 ms frame."""
+    """Whole song at once: stay in the song's octave (no phrase-by-phrase octave moves,
+    they are audible jumps) and only ease single notes back into her range. The limit
+    reads a steadied pitch line, so tracker blips an octave off are ignored, and the
+    correction is smoothed so a note moves as a whole and keeps its vibrato.
+    Returns (correction in semitones, voiced-after-tidy) per 10 ms frame."""
     from scipy.ndimage import median_filter, uniform_filter1d
     tidy = tidy_f0(raw, rate)
-    planned = soft_limit(fit_range(tidy, shift, low, high, rate, limit=False), shift, low, high)
-    voiced = planned > 0
+    voiced = tidy > 0
     offset = np.zeros(len(raw), np.float32)
-    offset[voiced] = 12 * np.log2(planned[voiced] / tidy[voiced])
     idx = np.flatnonzero(voiced)
-    if len(idx):
-        for part in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):   # smooth within each note run
-            seg = offset[part]
-            if len(seg) > 3:
-                seg = median_filter(seg, size=min(15, len(seg) | 1), mode='nearest')
-                seg = uniform_filter1d(seg, size=min(9, len(seg)), mode='nearest')
-            octave = 12 * np.round(np.median(offset[part]) / 12)            # keep the phrase's octave exact
-            offset[part] = octave + np.clip(seg - octave, -3, 3)
+    if not len(idx):
+        return offset, voiced
+    for part in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):    # each sung run
+        semis = 12 * np.log2(tidy[part])
+        steady = median_filter(semis, size=min(9, len(semis) | 1), mode='nearest') if len(semis) > 2 else semis
+        hz = 2 ** (steady / 12)
+        limited = 12 * np.log2(soft_limit(hz, shift, low, high))
+        change = limited - steady
+        if len(change) > 3:
+            change = uniform_filter1d(median_filter(change, size=min(15, len(change) | 1), mode='nearest'), size=min(9, len(change)), mode='nearest')
+        offset[part] = change
     return offset, voiced
 
 
