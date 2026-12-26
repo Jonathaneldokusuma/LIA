@@ -73,21 +73,24 @@ _fit = None   # (shift, low_hz, high_hz) while singing a cover
 
 
 def fit_range(f0, shift, low, high, rate=100):
-    """Per phrase, sing it an octave lower (or higher) when the shifted melody would
-    leave her voice's range: her model squeaks above ~500 Hz. Whole octaves keep the key;
-    a phrase = voiced notes with gaps under 250 ms."""
+    """Keep her in her own, comfortable voice: each phrase goes to the octave whose
+    middle is nearest the middle of her range (low..high Hz), avoiding octaves that
+    push its high notes over `high` (where she squeaks) or its low notes under `low`.
+    Whole octaves keep the key; a phrase = notes with gaps under 250 ms."""
     f0 = f0.copy(); voiced = f0 > 0
     idx = np.flatnonzero(voiced)
     if not len(idx):
         return f0
-    breaks = np.flatnonzero(np.diff(idx) > rate * .25)
-    for part in np.split(idx, breaks + 1):
+    center = np.sqrt(low * high)
+    for part in np.split(idx, np.flatnonzero(np.diff(idx) > rate * .25) + 1):
         target = f0[part] * 2 ** (shift / 12)
-        top, mid = np.percentile(target, 90), np.median(target)
-        if top > high and mid / 2 >= low * .85:
-            f0[part] /= 2
-        elif mid < low and np.percentile(target, 90) * 2 <= high:
-            f0[part] *= 2
+        mid, top, bottom = np.median(target), np.percentile(target, 90), np.percentile(target, 10)
+        def cost(k):
+            m = 2.0 ** k
+            over = max(0, np.log2(top * m / high)) + max(0, np.log2(low / (bottom * m)))
+            return abs(np.log2(mid * m / center)) + 3 * over
+        best = min((-2, -1, 0, 1), key=cost)
+        f0[part] *= 2.0 ** best
     return f0
 
 
