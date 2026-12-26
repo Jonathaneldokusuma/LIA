@@ -44,14 +44,17 @@ importlib.import_module('rvc_python.infer').download_rvc_models = require_local_
 
 
 def tidy_f0(f0, rate=100):
-    """Breaths and leftover noise get tiny 'notes' (<80 ms) at random pitches, and
+    """Breaths and leftover noise get tiny lone 'notes' (<80 ms, nothing sung within 120 ms) at random pitches, and
     note edges get one- or two-frame pitch spikes: both come out as squeaks. Unvoice
     the tiny islands and replace spikes with the surrounding pitch."""
     f0 = np.asarray(f0, dtype=np.float32).copy()
     voiced = f0 > 0
     edges = np.flatnonzero(np.diff(np.r_[0, voiced.astype(np.int8), 0]))
-    for start, end in zip(edges[::2], edges[1::2]):
-        if end - start < rate * .08:
+    starts, ends = edges[::2], edges[1::2]
+    for n, (start, end) in enumerate(zip(starts, ends)):
+        # only lone blips: a fast syllable has other singing right next to it
+        alone = (n == 0 or start - ends[n - 1] > rate * .12) and (n == len(starts) - 1 or starts[n + 1] - end > rate * .12)
+        if end - start < rate * .08 and alone:
             f0[start:end] = 0
     voiced = f0 > 0
     semis = 12 * np.log2(np.where(voiced, f0, 1))
